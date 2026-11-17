@@ -64,8 +64,8 @@
 
 	battery: battery {
 		compatible = "simple-battery";
-		/* measured: 2.9 Ah from the cut (2.9 V under load) to full, resistance from load steps */
-		charge-full-design-microamp-hours = <2900000>;
+		/* the label's: battery care learns the real one (2.9 Ah measured from the cut to full) */
+		charge-full-design-microamp-hours = <3500000>;
 		charge-term-current-microamp = <300000>;
 		constant-charge-current-max-microamp = <2000000>;
 		constant-charge-voltage-max-microvolt = <4200000>;

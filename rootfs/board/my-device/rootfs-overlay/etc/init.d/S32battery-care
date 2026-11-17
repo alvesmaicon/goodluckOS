@@ -8,7 +8,12 @@ case "$1" in
     stop)
         kill $(ps | grep '[b]attery-care.sh' | awk '{ print $1 }') 2>/dev/null
         # the PMIC keeps the setting while off: leave the charger on for the next charge
-        for b in /sys/class/power_supply/*; do [ "$(cat $b/type 2>/dev/null)" = Battery ] && echo Charging > $b/status; done
+        for b in /sys/class/power_supply/*; do
+            [ "$(cat $b/type 2>/dev/null)" = Battery ] || continue
+            echo Charging > $b/status
+            # a gauge that learns its capacity: a level away from this one at boot was guessed again
+            [ -f $b/charge_now ] && cat $b/capacity > /var/lib/battery-care/last
+        done
         ;;
 esac
 exit 0

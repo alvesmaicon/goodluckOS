@@ -2,21 +2,27 @@
 # battery-care.sh [limit] [floor] [low] [critical] [off] - on a computer's USB, charge up to <limit> % (90) and
 # then stop, so a console left on the data cable for days doesn't sit full and warm. Charging comes back when the
 # cable comes out, or at <floor> % (50) if a game drains the battery while still on it. A charger with no computer
-# behind it charges to full as before. On battery it warns at <low> (15) and <critical> % (5), and at <off> % (2)
-# closes the app and powers off before the PMIC cuts the power. It also learns the battery's resistance for the
-# fuel gauge. Started at boot by S32battery-care.
+# behind it charges to full as before. On battery it warns at <low> (15) and <critical> % (5), and once the
+# battery is empty closes the app and powers off before the PMIC cuts the power: by its voltage, or at <off> % (2)
+# where the gauge can't learn. It also learns the battery's resistance and, where the driver takes it (the
+# RK817's), its capacity. Started at boot by S32battery-care.
 LIMIT=${1:-90}
 FLOOR=${2:-50}
 LOW=${3:-15}
 CRITICAL=${4:-5}
 OFF=${5:-2}
+# empty: the battery with no load would read EMPTY mV (about 3 % left on the R36H's), or it reads CUT mV under one
+EMPTY=3300
+CUT=3200
 # the battery and the USB input by type: axp20x-battery and axp20x-usb on the A33, rk817-battery and
 # rk817-charger on the RK3326
 supply() { for p in /sys/class/power_supply/*; do [ "$(cat $p/type 2>/dev/null)" = "$1" ] && { echo $p; return; }; done; }
 B=$(supply Battery)
 U=$(supply USB)
 UDC=/sys/class/udc/$(ls /sys/class/udc 2>/dev/null | head -n 1)/state
-SAVED=/var/lib/battery-care/resistance
+DIR=/var/lib/battery-care
+BV=$B/voltage_now; [ -f $BV ] || BV=$B/voltage_avg   # the RK817 has only the averages
+BI=$B/current_now; [ -f $BI ] || BI=$B/current_avg
 
 charge() {
     # status turns the PMIC's charger on or off, but reading it back gives the current's direction
@@ -37,7 +43,7 @@ warn() {
 
 # the app gets SIGTERM and up to 15 s to save and close, as from its own menu, then the console powers off
 power_off() {
-    logger -t battery-care "powering off at $cap %"
+    logger -t battery-care "powering off at $cap % ($v mV, $i mA)"
     panel off
     /usr/local/bin/appctl stop-application
     n=0
@@ -47,7 +53,7 @@ power_off() {
 
 # the resistance in mOhm from load steps (an app starting, a cable coming in): dV/dI, away from full
 learn() {
-    read v < $B/voltage_now; read i < $B/current_now
+    read v < $BV; read i < $BI
     v=$((v / 1000)); i=$((i / 1000)); di=$((i - pi))
     if [ $pv -lt 4150 ] && [ $v -lt 4150 ] && { [ $di -ge 100 ] || [ $di -le -100 ]; }; then
         r=$(((v - pv) * 1000 / di))
@@ -56,8 +62,8 @@ learn() {
             steps=$((steps + 1)); k=$steps; [ $k -gt 8 ] && k=8
             rdc=$((rdc + (r - rdc) / k))
             d=$((rdc - set)); [ $d -lt 0 ] && d=$((-d))
-            if [ $((d * 20)) -gt $set ] && echo $((rdc * 1000)) > $B/resistance; then
-                set=$rdc; echo $rdc > $SAVED
+            if [ $((d * 20)) -gt $set ] && { [ ! -e $B/resistance ] || echo $((rdc * 1000)) > $B/resistance; }; then
+                set=$rdc; echo $rdc > $DIR/resistance
                 logger -t battery-care "battery resistance $rdc mOhm"
             fi
         fi
@@ -65,17 +71,52 @@ learn() {
     pv=$v; pi=$i
 }
 
-if [ -e $B/resistance ]; then
-    mkdir -p ${SAVED%/*}
-    rdc=; read rdc < $SAVED 2>/dev/null
-    if [ -n "$rdc" ]; then
-        echo $((rdc * 1000)) > $B/resistance; steps=8
-    else
-        read rdc < $B/resistance; rdc=$((rdc / 1000)); steps=0
+# At empty the gauge should count nothing left: one still counting charge took the battery for bigger than it is,
+# one at zero before it took it for smaller (what came out after zero is in drawn, mA*s). The error spreads over
+# the anchor, the % since the count was last right; each discharge moves the capacity by a quarter, the first ones
+# more.
+capacity() {
+    [ $anchor -ge 50 ] || return
+    read full < $B/charge_full; read now < $B/charge_now
+    full=$((full / 1000)); left=$((now / 1000 - drawn / 3600))
+    m=$((full - left * 100 / anchor))
+    [ $m -lt $((full * 2 / 3)) ] && m=$((full * 2 / 3))
+    [ $m -gt $((full * 3 / 2)) ] && m=$((full * 3 / 2))
+    k=$((learned + 1)); [ $k -gt 4 ] && k=4
+    new=$((full + (m - full) / k))
+    [ $design -gt 0 ] && [ $new -gt $design ] && new=$design
+    if echo $((new * 1000)) > $B/charge_full; then
+        learned=$((learned + 1)); echo "$new $learned" > $DIR/capacity
+        logger -t battery-care "battery capacity $new mAh (was $full, $left mAh left at empty since $anchor %)"
     fi
-    set=$rdc; pv=9999; pi=0
+}
+
+mkdir -p $DIR
+rdc=; read rdc < $DIR/resistance 2>/dev/null
+if [ -n "$rdc" ]; then
+    [ -e $B/resistance ] && echo $((rdc * 1000)) > $B/resistance
+    steps=8
+elif [ -e $B/resistance ]; then
+    read rdc < $B/resistance; rdc=$((rdc / 1000)); steps=0
 else
-    learn() { :; }
+    rdc=150; steps=0   # until measured: the R36H's is 145
+fi
+set=$rdc; pv=9999; pi=0
+
+read cap < $B/capacity
+gauge=
+if [ -f $B/charge_full ] && [ -f $B/charge_now ]; then
+    gauge=1
+    design=0; read design < $B/charge_full_design 2>/dev/null; design=$((design / 1000))
+    # the driver keeps it while the battery does: back after one ran flat
+    cf=; learned=0; read cf learned < $DIR/capacity 2>/dev/null
+    read full < $B/charge_full
+    [ -n "$cf" ] && [ $cf != $((full / 1000)) ] && echo $((cf * 1000)) > $B/charge_full
+    # a level away from the one at power off (S32battery-care) was guessed again, from the voltage
+    anchor=100; read anchor < $DIR/anchor 2>/dev/null
+    last=; read last < $DIR/last 2>/dev/null
+    d=$((cap - ${last:-200})); [ $d -lt 0 ] && d=$((-d))
+    [ $d -gt 3 ] && [ $anchor != $cap ] && { anchor=$cap; echo $anchor > $DIR/anchor; }
 fi
 
 charge on "start"
@@ -83,10 +124,14 @@ held=0
 host=0
 warned=101
 drained=0
+empty=0
+drawn=0
+read up _ < /proc/uptime; was=${up%.*}
 while :; do
     learn
     read usb < $U/online
     read cap < $B/capacity
+    read up _ < /proc/uptime; up=${up%.*}
     state=; read state < $UDC 2>/dev/null
     if [ "$usb" != 1 ]; then
         host=0
@@ -102,19 +147,30 @@ while :; do
             charge on "down to $cap % on the cable"
         fi
     fi
-    # on battery: each warning once until it charges again, and <off> % twice in a row to power off
-    st=; [ "$cap" -le "$LOW" ] && read st < $B/status
+    # what still flows once the count is at zero, both ways: it can't go under it
+    now=1; [ -n "$gauge" ] && [ "$cap" = 0 ] && read now < $B/charge_now
+    [ "$now" = 0 ] && drawn=$((drawn - i * (up - was))) || drawn=0
+    was=$up
+    low=0; { [ $((v - i * rdc / 1000)) -le $EMPTY ] || [ $v -le $CUT ]; } && low=1
+    st=; { [ "$cap" -le "$LOW" ] || [ $low = 1 ] || { [ -n "$gauge" ] && [ "$cap" -ge 99 ]; }; } && read st < $B/status
+    # on battery: each warning once until it charges again, and empty twice in a row to power off
     if [ "$st" = Discharging ]; then
+        [ $low = 1 ] && empty=$((empty + 1)) || empty=0
         [ "$cap" -le "$OFF" ] && drained=$((drained + 1)) || drained=0
-        if [ $drained -ge 2 ]; then
+        if [ $empty -ge 2 ]; then
+            [ -n "$gauge" ] && capacity
+            power_off
+        elif [ $drained -ge 2 ] && [ -z "$gauge" ]; then
             power_off
         elif [ "$cap" -le "$CRITICAL" ] && [ $warned -gt "$CRITICAL" ]; then
             warn $CRITICAL
-        elif [ $warned -gt "$LOW" ]; then
+        elif [ "$cap" -le "$LOW" ] && [ $warned -gt "$LOW" ]; then
             warn $LOW
         fi
     else
-        drained=0
+        drained=0; empty=0
+        # full: the driver sets the count to the capacity
+        [ "$st" = Full ] && [ -n "$gauge" ] && [ $anchor != 100 ] && { anchor=100; echo 100 > $DIR/anchor; }
         [ "$cap" -ge $((LOW + 5)) ] && warned=101
     fi
     sleep 10
