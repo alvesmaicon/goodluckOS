@@ -85,29 +85,6 @@ Then reboot (`reboot`), or close and reopen the app. A new `appctl` needs the re
 
 The R36H now boots through the stock card's loaders and U-Boot instead, as the A33 keeps its boot0, on the same partitions: sector 64 holds the stock loaders, BOOT's root holds the stock card's BOOT files (its 59 KB `rg351mp-kernel.dtb` is the U-Boot's display DTB and must be there; `kernel/rk3326/uboot-dtb.sh` gives its gauge the battery; `kernel/rk3326/uboot-patch.py` patches the U-Boot itself: the voltage it boots from, and its text) with `kernel/rk3326/boot.ini` and the project's logo (`logo.bmp`, 24-bit, 640x480) in place of theirs, and the kernel and DTB go in `BOOT/gl`. `card-rk3326` doesn't make that layout yet: the stock files are not in the repository, so they come from the console's own card. `dev/boot-console.sh <card>` puts a new kernel and DTB in `BOOT/gl` over USB. The stock card's first 16 MiB stay in `dev/out/r36h-stock` to put the stock system back.
 
-## The scraper (gl-scrape)
-
-`rootfs/package/gl-scrape` is the program behind System Settings -> System -> Scraper. ScreenScraper's developer credentials go into the binary at build time, hidden from `strings`, from `SS_DEVID` and `SS_DEVPASSWORD`. Locally `dev/gl` reads them from a `.env` at the root of the checkout or of the main checkout, which git ignores:
-
-```sh
-SS_DEVID=...
-SS_DEVPASSWORD=...
-SS_USER=...         # a ScreenScraper account, for tests in the container
-SS_PASSWORD=...
-```
-
-`dev/gl app gl-scrape` builds it for the console and natively, and says so when the credentials are missing; `dev/gl deploy` adds it to `usr/bin`. The native one scrapes a folder of ROMs in the container, so a change can be tried without the console. It takes the folders from Puppy's apps files; an `apps.puppy` that names `/tmp/roms/gba` stands in for them:
-
-```sh
-dev/gl shell
-printf '[ARCHIVE]\nNAME=GBA\nENTRY_DIRECTORIES=/tmp/roms/gba\nENTRY_EXTENSIONS=gba;zip\n' > /tmp/apps.puppy
-/repo/dev/out/gl-scrape.aarch64 --apps /tmp/apps.puppy --cache /tmp/cache --config /dev/null --lang pt gba
-```
-
-`dev/gl scrape-test` runs its tests: its pieces under ASan and UBSan, then the program against `dev/scrape-test/fake-screenscraper.py` (`SS_API` points it there), which checks the folders of the tabs and their systems, the first run, Missing only and All, the media, the gamelists, the cache and that no credential lands in it. It needs no account and no internet.
-
-It runs the `curl` program and hands it the URL on its standard input, so the credentials never show in `ps`. Buildroot takes them from `make`'s environment (a CI secret); an image built without them has a scraper that says so.
-
 ## Audio test
 
 `dev/audio-test.sh beeps` plays five half-second tones on the console with the gaps mixed: 8 s, when the DACs have powered down, and 2 s, when they are still on. Each step is labeled on the screen and the time each tone takes is printed (~0.65 s; ~1.25 s means the amplifier had to power up). Listen on the headphones (`--speaker` for the speaker) and note which tones click or hum without knowing the gaps; the printed order tells afterwards. `dev/audio-test.sh reboot` reboots and waits for the console, to hear the power down. This is how the pops of patches 0011-0016 were found and checked; keep the steps few, the listener loses count past six.
@@ -121,6 +98,8 @@ dev/app-console.sh send ultra-dev ../luanti-goodluckos/goodluckos/out/Luanti-5.1
 ```
 
 Luanti is such an app. It lives in its own repository, the fork of the engine ([alvesmaicon/luanti](https://github.com/alvesmaicon/luanti), branch `handheld/5.18`), whose `goodluckos/` builds its zip with this repository's Buildroot: `goodluckos/dev.sh` there runs in this container and the `goodluck-work` volume, which `dev/gl` keeps.
+
+The scraper is another: [alvesmaicon/goodluckOS-scraper](https://github.com/alvesmaicon/goodluckOS-scraper) holds gl-scrape, its screen and its tests, and builds the zip in its own container (`./build.sh`). ScreenScraper's developer credentials come from that repository's CI secrets, or from a `.env` there for a local build.
 
 ## Console screenshots
 
