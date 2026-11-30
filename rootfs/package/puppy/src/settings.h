@@ -12,9 +12,7 @@
 #include "system/apps.h"
 #include "system/audio.h"
 #include "system/hud.h"
-#include "keyboard.h"
 #include "system/network.h"
-#include "system/scraper.h"
 #include "system/prefs.h"
 #include "system/storage.h"
 #include "system/sysinfo.h"
@@ -71,8 +69,7 @@ public:
 
 private:
     enum class Page { Display, Interface, Overlay, DateTime, Storage, System, Input,
-                      Tabs, Shortcuts, Info, Network, Scraper, ScraperSystems,
-                      ScraperRun, Apps, Resize, Credits };
+                      Tabs, Shortcuts, Info, Network, Apps, Resize, Credits };
     struct Cursor {
         int sel = -1;       // the selected row, -1 for none (a page with nothing to change scrolls)
         int scroll = 0;     // the first row on screen
@@ -99,15 +96,8 @@ private:
     SystemInfo info;
     NetworkStatus net;
     Uint32 netRead = 0;             // the Network page re-reads the network every 2 s
-    ScraperSettings scraper;
-    ScraperRun run, check;          // the last scrape and account check, re-read while one goes on
-    std::vector<ScraperFolder> scrapeFolders;
-    Uint32 runRead = 0, watchSince = 0;
-    bool watchRun = false, watchCheck = false;
     std::vector<AppItem> appZipList, installedList;   // App Installer's two lists
     bool appsChanged = false;       // an app was installed or uninstalled: the launcher loads its tabs again
-    Keyboard kb;                    // typing the ScreenScraper account
-    std::string typed;
     bool credits = false;           // upstream's credits app is there: the Credits section shows
     std::string startLanguage;
     Uint32 saveAt = 0;              // the brightness or volume changed: saved then (0: nothing to save)
@@ -149,15 +139,10 @@ private:
     std::vector<Row> systemPage();
     std::vector<Row> infoPage();
     std::vector<Row> networkPage();
-    std::vector<Row> scraperPage();
-    std::vector<Row> scraperSystemsPage();
-    std::vector<Row> scraperRunPage();
-    void startScraping();
     std::vector<Row> appsPage();
     void reloadApps();
     void askInstall(const AppItem& zip);
     void askUninstall(const AppItem& installed);
-    void type(const char* prompt, const std::string& value, std::function<void(const std::string&)> done);
     std::vector<Row> inputPage();
     std::vector<Row> shortcutsPage();
     std::vector<Row> resizePage();

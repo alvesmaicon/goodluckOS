@@ -13,7 +13,7 @@ All four are work in progress and have only run on my console (GA36-MB, A33, 512
 
 ## Installing a port
 
-Luanti and Stardew Valley are apps: their zips install in System Settings -> System -> App Installer. The Zeldas are each a folder in `HOME/ports/` and an entry in `HOME/apps.puppy`, which puts it in the launcher's Games tab and, tagged "Ports", in All Games. The launcher reads `apps.puppy` when it starts, so restart the console after editing it. The entry's `SCREENSCRAPER=` line is the game's id on [ScreenScraper](https://www.screenscraper.fr), for the scraper (System Settings -> System -> Scraper), which finds the game by its name without it.
+Luanti and Stardew Valley are apps: their zips install in System Settings -> System -> App Installer. The Zeldas are each a folder in `HOME/ports/` and an entry in `HOME/apps.puppy`, which puts it in the launcher's Games tab and, tagged "Ports", in All Games. The launcher reads `apps.puppy` when it starts, so restart the console after editing it. The entry's `SCREENSCRAPER=` line is the game's id on [ScreenScraper](https://www.screenscraper.fr), for the [Scraper](https://github.com/alvesmaicon/goodluckOS-scraper) app, which finds the game by its name without it.
 
 The Zeldas have no downloads: the games can't be shared, so each one is built on a PC, in the dev container of [dev/README.md](../../dev/README.md) (Docker, on Intel or Apple Silicon; `dev/gl image` once). The result holds your game's files, so it is for your own console only.
 
