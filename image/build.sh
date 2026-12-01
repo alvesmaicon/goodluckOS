@@ -6,6 +6,7 @@ cp ../kernel/out/android_boot_a23_panel1.img ./staging/
 cp ../kernel/out/android_boot_a23_panel2.img ./staging/
 cp ../kernel/out/android_boot_a33_panel1.img ./staging/
 cp ../kernel/out/android_boot_a33_panel2.img ./staging/
+cp ../kernel/out/mali.ko ./staging/
 cp ../rootfs/out/images/rootfs.tar ./staging/
 cp ../home/out/home.tar ./staging/
 

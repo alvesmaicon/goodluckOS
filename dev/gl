@@ -275,6 +275,7 @@ ext4() {
     [ -f "$OUT/rootfs.tar" ] || { echo "no dev/out/rootfs.tar: run dev/gl rootfs first"; exit 1; }
     rm -rf "$t"; mkdir -p "$t"
     tar -xpf "$OUT/rootfs.tar" -C "$t"
+    [ ! -f "$OUT/mali.ko" ] || install -D -m 0644 "$OUT/mali.ko" "$t/usr/lib/mali/mali.ko"
     rm -f "$OUT/rootfs.ext4"
     mkfs.ext4 -q -L linux -d "$t" "$OUT/rootfs.ext4" 384M
     rm -rf "$t"
@@ -305,6 +306,12 @@ kernel() {
     ./scripts/config --enable CONFIG_DRM_PANEL_JD9366 --enable CONFIG_GA36MB_GAMEPAD
     make olddefconfig >/dev/null
     make -j"$JOBS" zImage dtbs
+    # ARM's Mali driver, as the kernel's Dockerfile builds it; the rootfs keeps it in /usr/lib/mali
+    make -j"$JOBS" modules >/dev/null
+    rm -rf "$WORK/mali-build"; cp -r "$k/mali" "$WORK/mali-build"
+    make -C "$WORK/mali-build" JOBS="$JOBS" KDIR="$src" USING_UMP=0 BUILD=release USING_PROFILING=0 \
+        MALI_PLATFORM=sunxi USING_DVFS=0 USING_DEVFREQ=0 >/dev/null
+    cp "$WORK/mali-build/mali.ko" "$OUT/mali.ko"
     : > /tmp/empty_ramdisk
     for soc in a33 a23; do
         cat arch/arm/boot/zImage arch/arm/boot/dts/allwinner/ga36mb-$soc-panel$panel.dtb > /tmp/zImage_$soc
@@ -312,7 +319,7 @@ kernel() {
             --board sun8i --pagesize 2048 -o "$OUT/android_boot_$soc.img"
     done
     cp .config "$OUT/kernel_config.txt"
-    echo "dev/out/android_boot_a33.img (sector 172032)"
+    echo "dev/out/android_boot_a33.img (sector 172032), dev/out/mali.ko (rootfs: usr/lib/mali/mali.ko)"
 }
 
 # arm64 kernel for the R36H, from its own worktree of the same tree: the A33's build stays as it is
@@ -432,7 +439,9 @@ deploy() {
     done
     for f in "$@"; do
         f=${f#/}
-        mkdir -p "$s/$(dirname "$f")"; cp -p "$OVERLAY/$f" "$s/$f"
+        mkdir -p "$s/$(dirname "$f")"
+        # the Mali module comes from dev/gl kernel, not from the overlay
+        if [ "$f" = usr/lib/mali/mali.ko ]; then cp -p "$OUT/mali.ko" "$s/$f"; else cp -p "$OVERLAY/$f" "$s/$f"; fi
     done
     tar -C "$s" --owner=0 --group=0 -czf "$OUT/deploy.tar.gz" .
     tar -tzvf "$OUT/deploy.tar.gz" | awk '$1 !~ /^d/ {print $3, $6}'

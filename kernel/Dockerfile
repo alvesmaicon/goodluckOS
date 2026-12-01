@@ -27,7 +27,7 @@ WORKDIR /src/linux
 RUN make sunxi_defconfig
 RUN ./scripts/config --enable CONFIG_ARM_APPENDED_DTB && \
     ./scripts/config --enable CONFIG_ARM_ATAG_DTB_COMPAT && \
-    ./scripts/config --set-str CONFIG_CMDLINE "root=/dev/mmcblk0p1 rootfstype=ext4 rootwait rw init=/sbin/init coherent_pool=4m loglevel=8" && \
+    ./scripts/config --set-str CONFIG_CMDLINE "root=/dev/mmcblk0p1 rootfstype=ext4 rootwait rw init=/sbin/init coherent_pool=4m loglevel=8 drm_kms_helper.drm_leak_fbdev_smem=1" && \
     ./scripts/config --enable CONFIG_CMDLINE_FORCE && \
     ./scripts/config --enable CONFIG_EXT4_FS && \
     ./scripts/config --enable CONFIG_DEVTMPFS && \
@@ -59,6 +59,12 @@ RUN ./scripts/config --enable CONFIG_ARM_APPENDED_DTB && \
     ./scripts/config --enable CONFIG_COMMON_CLK_DEBUGFS && \
     ./scripts/config --enable CONFIG_DRM_MIPI_DSI && \
     ./scripts/config --enable CONFIG_DRM_FBDEV_EMULATION && \
+    ./scripts/config --enable CONFIG_EXPERT && \
+    ./scripts/config --disable CONFIG_DEBUG_MISC && \
+    ./scripts/config --disable CONFIG_RCU_TRACE && \
+    ./scripts/config --enable CONFIG_DRM_FBDEV_LEAK_PHYS_SMEM && \
+    ./scripts/config --set-val CONFIG_DRM_FBDEV_OVERALLOC 200 && \
+    ./scripts/config --set-val CONFIG_CMA_SIZE_MBYTES 32 && \
     ./scripts/config --enable CONFIG_FB && \
     ./scripts/config --enable CONFIG_DRM_LIMA && \
     ./scripts/config --enable CONFIG_USB && \
@@ -172,6 +178,13 @@ RUN ./scripts/config --enable CONFIG_DRM_PANEL_JD9366 && \
 
 RUN make -j$(nproc) zImage dtbs
 
+# ARM's Mali-400 kernel driver (r6p2), loaded instead of lima for apps on ARM's user-space driver
+COPY mali/ /src/mali/
+RUN make -j$(nproc) modules && \
+    make -C /src/mali JOBS=$(nproc) KDIR=/src/linux USING_UMP=0 BUILD=release USING_PROFILING=0 \
+        MALI_PLATFORM=sunxi USING_DVFS=0 USING_DEVFREQ=0 && \
+    cp /src/mali/mali.ko /src/mali.ko
+
 RUN cat arch/arm/boot/zImage arch/arm/boot/dts/allwinner/ga36mb-a23-panel1.dtb > arch/arm/boot/zImage_with_dtb_a23_panel1
 RUN cat arch/arm/boot/zImage arch/arm/boot/dts/allwinner/ga36mb-a23-panel2.dtb > arch/arm/boot/zImage_with_dtb_a23_panel2
 RUN cat arch/arm/boot/zImage arch/arm/boot/dts/allwinner/ga36mb-a33-panel1.dtb > arch/arm/boot/zImage_with_dtb_a33_panel1
@@ -220,3 +233,4 @@ COPY --from=kernel_builder /src/linux/arch/arm/boot/dts/allwinner/ga36mb-a23-pan
 COPY --from=kernel_builder /src/linux/arch/arm/boot/dts/allwinner/ga36mb-a33-panel1.dtb ./dtb/ga36mb-a33-panel1.dtb
 COPY --from=kernel_builder /src/linux/arch/arm/boot/dts/allwinner/ga36mb-a33-panel2.dtb ./dtb/ga36mb-a33-panel2.dtb
 COPY --from=kernel_builder /src/linux/.config ./kernel_config.txt
+COPY --from=kernel_builder /src/mali.ko ./mali.ko
