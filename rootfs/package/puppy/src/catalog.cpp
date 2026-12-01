@@ -18,6 +18,7 @@ struct Archive {
     bool es = false;    // from es_systems.cfg: the command uses %ROM%-style placeholders
     bool media = false; // MEDIA=1: folders with matching files (albums, series) are entries too
     bool excerpt = false;   // EXCERPT=1: videos, each one's trailer a part of itself
+    bool mali = false;      // GPU=mali: its games run on ARM's Mali driver too (RetroArch and mpv don't)
     std::string system, emulator, core;     // for %SYSTEM%, %EMULATOR% and %CORE%
 };
 
@@ -47,6 +48,8 @@ static void parseAppsFile(const std::string& path, std::vector<Record>& records,
                           const char* defaultCategory = "Applications") {
     std::ifstream in(path);
     if (!in) return;
+    // apps and ports in HOME run on ARM's Mali driver unless they say GPU=lima; the system's own only with GPU=mali
+    const bool fromHome = path.rfind("/usr/", 0) != 0;
 
     std::string section;
     std::map<std::string, std::string> kv;
@@ -75,7 +78,7 @@ static void parseAppsFile(const std::string& path, std::vector<Record>& records,
             rec.entry.description = localized("DESCRIPTION");
             rec.entry.command     = get("COMMAND");
             rec.entry.terminal    = !get("TERMINAL").empty();
-            rec.entry.mali        = get("GPU") == "mali";
+            rec.entry.mali        = get("GPU") == "mali" || (get("GPU") != "lima" && fromHome && !rec.entry.terminal);
             rec.entry.iconPath    = get("ICON");
             rec.entry.video       = get("VIDEO");
             // HIDE_IF_EXISTS=<path>: one-time entries (e.g. a first-boot setup) disappear once their job is done
@@ -97,6 +100,7 @@ static void parseAppsFile(const std::string& path, std::vector<Record>& records,
             a.tab         = get("TAB");
             a.media       = !get("MEDIA").empty() && get("MEDIA") != "0";
             a.excerpt     = !get("EXCERPT").empty() && get("EXCERPT") != "0";
+            a.mali        = get("GPU") == "mali";
             if (!a.name.empty() && !a.dirs.empty()) upsert(records, rec);
         }
         kv.clear();
@@ -432,6 +436,7 @@ static std::vector<Entry> expandArchive(const Archive& a) {
             e.description = a.description;
             e.command     = a.es ? buildEsCommand(a, p) : buildArchiveCommand(a.command, p.string());
             e.file        = p.string();
+            e.mali        = a.mali;
             // Cover: the icons folder wins (small, hand-picked), then the gamelist's image
             e.iconPath    = findArchiveIcon(a, e.id);
             if (folder && e.iconPath.empty()) e.iconPath = findFolderCover(p);

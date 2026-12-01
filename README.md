@@ -44,7 +44,7 @@ An uncompromisingly fast, small, modern, and feature-rich custom firmware for A2
 - Comes stock with Retroarch and several optimized cores (PCSX-ReArmed, Snes9x, QuickNES, DOSbox, Genesis Plus GX, mGBA, etc)
 - Games perform very well. Metal Gear Solid 1 is completely playable at reasonable framerates
 - Comes with a custom, optimized launcher application, with tabs per system, search, favourites, play time and game artwork/descriptions from `gamelist.xml`
-- System Settings, in the launcher: brightness, volume, audio output, GPU driver (ARM's Mali driver for the games made for it), launcher options, language, interface font, overlay, date and time, storage (second card, trash, Resize Home), power mode (Battery saver, Balanced, Performance), system info, an app installer, a button tester and a restore of the default settings
+- System Settings, in the launcher: brightness, volume, audio output, GPU driver (ARM's Mali driver for apps and ports), launcher options, language, interface font, overlay, date and time, storage (second card, trash, Resize Home), power mode (Battery saver, Balanced, Performance), system info, an app installer, a button tester and a restore of the default settings
 - Translatable interface, with English and Brazilian Portuguese included (see [Translations](#translations))
 - Autostart any application on boot, including games or a front-end like EmulationStation (coming soon)
 - USB terminal access for remote debugging. Log in with `sudo screen /dev/ttyACM* 115200` and `root:root`
@@ -158,7 +158,7 @@ Each system and app category gets its own tab, plus an "All Games" tab with ever
 | A | Launch |
 | Y | Add to / remove from My List (your favourites tab) |
 | SELECT | Set / clear autolaunch |
-| L2 + R2 | Game options: **Rename** the game with the on-screen keyboard, starting from the name it shows (L1/R1 move the cursor, Aa types capitals): the shown name changes and the file takes a version of it the card accepts (":" becomes " -"), with its cover, gamelist entry and RetroArch saves following, or **Move to trash** (`HOME/.trash`; a `.cue`'s tracks and a `.m3u`'s discs go with it). System Settings empties the trash |
+| L2 + R2 | Game options: **Rename** the game with the on-screen keyboard, starting from the name it shows (L1/R1 move the cursor, Aa types capitals): the shown name changes and the file takes a version of it the card accepts (":" becomes " -"), with its cover, gamelist entry and RetroArch saves following, or **Move to trash** (`HOME/.trash`; a `.cue`'s tracks and a `.m3u`'s discs go with it). System Settings empties the trash. On a game that runs on ARM's Mali driver (GPU driver: ARM (Mali)), **Run on Mesa** keeps it on lima, and **Run on ARM's driver** takes it back |
 | X | Search by name with the on-screen keyboard (the search applies to every tab) |
 | B | Clear the search, or close the keyboard / power options |
 | START | System Settings |
@@ -210,7 +210,7 @@ System Settings
 │   ├── Master Volume
 │   ├── Global Mute (GA36-MB)
 │   ├── Audio output: Speaker / Headphones (on the R36H, off: its jack switches by itself)
-│   ├── GPU driver: Mesa (lima) / ARM (Mali) ─ GA36-MB, once ARM's driver is installed
+│   ├── GPU driver: Mesa (lima) / ARM (Mali) ─ GA36-MB, once ARM's driver is installed: apps and ports on it
 │   └── Install ARM's driver ─ while a libMali.so is in HOME
 ├── Interface
 │   ├── Language
@@ -265,7 +265,7 @@ System Settings
 └── Credits ─ Show credits
 ```
 
-- **GPU driver**: the games made for ARM's own Mali-400 driver (an `app.puppy` or `apps.puppy` entry with `GPU=mali`) run on it instead of Mesa's lima when ARM (Mali) is chosen; the others stay on lima. In the same scenes, Luanti went from 17 to 28 FPS on it, and Ocarina of Time and Majora's Mask with frame interpolation at 60 from 30 to 50 and from 27 to 39; Stardew Valley, held back by the CPU, was slower, which is why each game says whether it runs on it. The overlay doesn't show in games on ARM's driver. ARM's licence doesn't let goodluckOS ship its user-space part: copy ARM's `libMali.so`, release r6p2, fbdev, for 32-bit ARM (`r6p2/arm/fbdev/libMali.so` in Bootlin's [mali-blobs](https://github.com/bootlin/mali-blobs)), to the root of HOME, and Install ARM's driver puts it in place. Its kernel part is ARM's GPL driver as Péter Nyakas ported it to goodluckOS's kernel ([goodluckOS-mali-driver](https://github.com/nyakaspeter/goodluckOS-mali-driver)).
+- **GPU driver**: with ARM (Mali), apps and ports from HOME (installed apps and `apps.puppy` entries) run on ARM's own Mali-400 driver instead of Mesa's lima; emulators, videos and the system's own entries stay on lima. In the same scenes, Luanti went from 17 to 28 FPS on it, and Ocarina of Time and Majora's Mask with frame interpolation at 60 from 30 to 50 and from 27 to 39; Stardew Valley, held back by the CPU, was slower. L2 + R2 on a game keeps it on Mesa (Run on Mesa), and an app can say `GPU=lima` itself. The overlay doesn't show in games on ARM's driver. ARM's licence doesn't let goodluckOS ship its user-space part: copy ARM's `libMali.so`, release r6p2, fbdev, for 32-bit ARM (`r6p2/arm/fbdev/libMali.so` in Bootlin's [mali-blobs](https://github.com/bootlin/mali-blobs)), to the root of HOME, and Install ARM's driver puts it in place, unchanged. Its kernel part is ARM's GPL driver as Péter Nyakas ported it to goodluckOS's kernel ([goodluckOS-mali-driver](https://github.com/nyakaspeter/goodluckOS-mali-driver)).
 - **Launcher tabs**: My List, Recent, Most Played and each system and apps tab can be hidden; hidden tabs' games still appear in All Games.
 - **Font**: Default (Inter, or Atkinson Hyperlegible in the Showcase style), VT323, Pixelify Sans or ProggyClean.
 - **Accent color**: the colour of the selection, the buttons in the hints and the bars, and of the volume and brightness feedback in games (from the next game on): yellow (the default), orange, red, pink, purple, blue, cyan, green or white.

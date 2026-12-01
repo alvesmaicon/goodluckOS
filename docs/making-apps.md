@@ -39,7 +39,7 @@ TERMINAL=1
 | `ICON` | | A PNG in the app's folder, at most 1024 × 1024. Up to 192 × 128 it is drawn at its own size in the middle of the tile (48 × 48 matches the system icons); bigger pictures are scaled to cover the tile, like box art. |
 | `VERSION` | | Shown by the installer. |
 | `TERMINAL` | | Any value: a text program, run on the console instead of the screen. |
-| `GPU` | | `mali`: the app also runs on ARM's Mali-400 driver, and does when the player has installed it and chosen it (System Settings > Display & Audio > GPU driver). Its OpenGL ES 2 / EGL then come from ARM's libraries, found through `LD_LIBRARY_PATH`: a script must add to that variable, not replace it. Test the app on both drivers. |
+| `GPU` | | `lima`: the app stays on Mesa's lima even when the player runs apps on ARM's Mali-400 driver (System Settings > Display & Audio > GPU driver), because it doesn't work or is slower there. Without it, the app runs on ARM's driver then: its OpenGL ES 2 / EGL come from ARM's libraries, found through `LD_LIBRARY_PATH`, so a script must add to that variable, not replace it. Test the app on both drivers. |
 | `CATEGORY` | | The launcher tab: `Games` puts a game with the native games, in All Games too. Without it (or with `System`), the Apps tab. |
 
 Lines starting with `#` are comments.

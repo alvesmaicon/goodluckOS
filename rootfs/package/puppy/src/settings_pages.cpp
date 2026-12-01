@@ -54,7 +54,7 @@ static const char* const kShortcuts[][2] = {
     {"Right stick up/down", "Scroll the description"},
     {"A", "Launch"},
     {"Y", "Add to / remove from My List"},
-    {"L2 + R2", "Game options: rename, move to trash"},
+    {"L2 + R2", "Game options: rename, move to trash, keep on Mesa"},
     {"X", "Search by name"},
     {"B", "Clear the search"},
     {"SELECT", "Autolaunch on boot"},
@@ -186,7 +186,7 @@ std::vector<Row> SettingsScreen::displayPage() {
     });
     driver.rawChoices = true;
     driver.enabled = ready;
-    driver.hint = ready ? "ARM's driver runs the games made for it faster, without the overlay; the others stay on Mesa."
+    driver.hint = ready ? "Ports and apps run faster on ARM's driver, without the overlay; emulators stay on Mesa. L2 + R2 keeps a game on Mesa."
                         : "To use ARM's driver, copy its libMali.so (r6p2, fbdev) to HOME.";
     rows.push_back(std::move(driver));
     if (mali == MaliState::InHome)

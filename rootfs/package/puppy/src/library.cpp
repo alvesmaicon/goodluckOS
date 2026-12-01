@@ -52,6 +52,24 @@ void toggleAutoStart(Model& m) {
     }
 }
 
+bool canRunOnMali(const Entry& e) {
+    return e.mali && Prefs::load().gpuMali && maliState() == MaliState::Installed;
+}
+
+bool runsOnMali(const Entry& e) {
+    if (!canRunOnMali(e)) return false;
+    const Prefs p = Prefs::load();
+    return std::find(p.gpuMesa.begin(), p.gpuMesa.end(), Model::favoriteKey(e)) == p.gpuMesa.end();
+}
+
+void keepOnMesa(const Entry& e, bool mesa) {
+    Prefs p = Prefs::load();
+    const std::string key = Model::favoriteKey(e);
+    p.gpuMesa.erase(std::remove(p.gpuMesa.begin(), p.gpuMesa.end(), key), p.gpuMesa.end());
+    if (mesa) p.gpuMesa.push_back(key);
+    p.save();
+}
+
 // Returns whether Puppy keeps running: appd stops it itself once the app starts.
 bool launch(const Model& m, const Entry& e) {
     {
@@ -64,7 +82,7 @@ bool launch(const Model& m, const Entry& e) {
         return false;
     }
     std::string command = cfg.launchCommand + " " + shellQuote(e.command);
-    if (e.mali && Prefs::load().gpuMali && maliState() == MaliState::Installed)
+    if (runsOnMali(e))
         command += e.terminal ? " 1 mali" : " 0 mali";
     else if (e.terminal)
         command += " 1";
