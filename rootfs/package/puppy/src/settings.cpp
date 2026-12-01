@@ -128,6 +128,7 @@ void SettingsScreen::reload() {
     audio.read();
     prefs = Prefs::load();
     if (prefs.language.empty()) prefs.language = i18n::current();
+    mali = maliState();
     hud = HudSettings::load();
     profile = powerProfile();
     zone = timezoneIndex();

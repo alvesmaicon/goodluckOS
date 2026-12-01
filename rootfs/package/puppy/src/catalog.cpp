@@ -75,6 +75,7 @@ static void parseAppsFile(const std::string& path, std::vector<Record>& records,
             rec.entry.description = localized("DESCRIPTION");
             rec.entry.command     = get("COMMAND");
             rec.entry.terminal    = !get("TERMINAL").empty();
+            rec.entry.mali        = get("GPU") == "mali";
             rec.entry.iconPath    = get("ICON");
             rec.entry.video       = get("VIDEO");
             // HIDE_IF_EXISTS=<path>: one-time entries (e.g. a first-boot setup) disappear once their job is done

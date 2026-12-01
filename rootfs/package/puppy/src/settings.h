@@ -11,6 +11,7 @@
 #include "model.h"
 #include "system/apps.h"
 #include "system/audio.h"
+#include "system/gpu.h"
 #include "system/hud.h"
 #include "system/network.h"
 #include "system/prefs.h"
@@ -86,6 +87,7 @@ private:
     int brightnessLevel = 5;
     Audio audio;
     Prefs prefs;
+    MaliState mali = MaliState::Unavailable;
     HudSettings hud;
     int profile = 1, zone = 0;
     struct tm clockEdit = {};       // the date and time being set, from the clock when the page opens

@@ -9,6 +9,7 @@ struct Entry {
     std::string name;
     std::string description;    // the system or app description
     bool terminal = false;      // apps.puppy TERMINAL=: runs on the text console (less, vim, shells)
+    bool mali = false;          // apps.puppy GPU=mali: runs on ARM's Mali driver too (system/gpu.h)
     std::string synopsis;       // from gamelist.xml
     std::string meta;           // "year · genre · players", from gamelist.xml
     std::string command;

@@ -13,6 +13,7 @@
 
 #include "catalog.h"
 #include "config.h"
+#include "system/gpu.h"
 #include "system/prefs.h"
 #include "util.h"
 
@@ -62,7 +63,11 @@ bool launch(const Model& m, const Entry& e) {
         if (out) out << e.command << "\n";
         return false;
     }
-    std::string command = cfg.launchCommand + " " + shellQuote(e.command) + (e.terminal ? " 1" : "");
+    std::string command = cfg.launchCommand + " " + shellQuote(e.command);
+    if (e.mali && Prefs::load().gpuMali && maliState() == MaliState::Installed)
+        command += e.terminal ? " 1 mali" : " 0 mali";
+    else if (e.terminal)
+        command += " 1";
     if (std::system(command.c_str()) != 0) {}
     return true;
 }

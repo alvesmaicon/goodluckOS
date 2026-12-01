@@ -16,6 +16,7 @@ struct Prefs {
     bool loadingText = false;               // "Loading..." instead of the ASCII-art dog while an app starts
     bool trailerSound = false;              // the Showcase style's trailers play with their sound
     bool confirmBottom = false;             // B (bottom) confirms and A (right) goes back
+    bool gpuMali = false;                   // apps whose entry says GPU=mali run on ARM's driver (system/gpu.h)
 
     static Prefs load();
     void save() const;                      // keeps the lines it doesn't know
