@@ -410,6 +410,11 @@ void SettingsScreen::renderPage(Ui& ui) {
     Cursor& c = cursor();
     const int width = kPageRight - kPageX;
     const int n = (int)list.size();
+    // the page lost rows under the cursor (an action that hides itself): back to the last one it can be on
+    if (c.sel >= n) {
+        c.sel = n - 1;
+        while (c.sel >= 0 && !list[c.sel].focusable()) --c.sel;
+    }
     if (p == Page::DateTime) clockDrawn = SDL_GetTicks();
 
     drawText(renderer, theme().showcase ? fonts.uiBold : fonts.ui, title(p), kPageX, kTop, theme().text, width);
