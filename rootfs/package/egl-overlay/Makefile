@@ -12,5 +12,10 @@ libEGL-overlay.so.1: egl.c hud.c font.h overlay.h libEGL-driver.so.1
 	$(CC) $(CFLAGS) -std=gnu11 -Wall -fPIC -fvisibility=hidden -shared -Wl,-soname,libEGL.so.1 \
 		-o $@ egl.c hud.c $(LDFLAGS) -Wl,--no-as-needed ./libEGL-driver.so.1 -Wl,--as-needed -lm
 
+# OV_PROFILE: the overlay pass's time on stderr, every 300 frames (a test build)
+libEGL-overlay-profile.so.1: egl.c hud.c font.h overlay.h libEGL-driver.so.1
+	$(CC) $(CFLAGS) -DOV_PROFILE -std=gnu11 -Wall -fPIC -fvisibility=hidden -shared -Wl,-soname,libEGL.so.1 \
+		-o $@ egl.c hud.c $(LDFLAGS) -Wl,--no-as-needed ./libEGL-driver.so.1 -Wl,--as-needed -lm
+
 clean:
-	rm -f libEGL-overlay.so.1 libEGL-driver.so.1
+	rm -f libEGL-overlay.so.1 libEGL-overlay-profile.so.1 libEGL-driver.so.1

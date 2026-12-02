@@ -63,13 +63,14 @@ static struct {
    PFNGLVERTEXATTRIBPOINTERPROC VertexAttribPointer;
    PFNGLENABLEVERTEXATTRIBARRAYPROC EnableVertexAttribArray;
    PFNGLDRAWARRAYSPROC DrawArrays;
+   PFNGLFINISHPROC Finish;
 } gl;
 
 static const char *gl_names[] = {
    "glCreateShader", "glShaderSource", "glCompileShader", "glGetShaderiv", "glCreateProgram", "glAttachShader",
    "glBindAttribLocation", "glLinkProgram", "glGetProgramiv", "glUseProgram", "glGetUniformLocation", "glUniform2f",
    "glGenTextures", "glBindTexture", "glTexParameteri", "glTexImage2D", "glPixelStorei", "glEnable",
-   "glBlendFuncSeparate", "glViewport", "glVertexAttribPointer", "glEnableVertexAttribArray", "glDrawArrays",
+   "glBlendFuncSeparate", "glViewport", "glVertexAttribPointer", "glEnableVertexAttribArray", "glDrawArrays", "glFinish",
 };
 _Static_assert(sizeof(gl) == sizeof(gl_names) / sizeof(gl_names[0]) * sizeof(void *), "gl and gl_names differ");
 
@@ -164,6 +165,32 @@ static int64_t now_ms(void)
    clock_gettime(CLOCK_MONOTONIC, &t);
    return t.tv_sec * 1000LL + t.tv_nsec / 1000000;
 }
+
+#ifdef OV_PROFILE
+static int64_t now_us(void)
+{
+   struct timespec t;
+
+   clock_gettime(CLOCK_MONOTONIC, &t);
+   return t.tv_sec * 1000000LL + t.tv_nsec / 1000;
+}
+
+static void profile(int64_t t0)
+{
+   static int64_t sum, worst;
+   static unsigned n;
+   int64_t d;
+
+   gl.Finish();
+   d = now_us() - t0;
+   sum += d;
+   worst = d > worst ? d : worst;
+   if (++n == 300) {
+      fprintf(stderr, "egl-overlay: pass %lld us average, %lld us worst (%u frames)\n", sum / n, worst, n);
+      sum = worst = n = 0;
+   }
+}
+#endif
 
 void ov_rect(unsigned x1, unsigned y1, unsigned x2, unsigned y2, const float *color)
 {
@@ -367,9 +394,21 @@ static EGLBoolean swap(EGLDisplay dpy, EGLSurface surf, const EGLint *rects_in, 
          egl.BindAPI(EGL_OPENGL_ES_API);
       c = context_for(dpy, surf);
    }
+#ifdef OV_PROFILE
+   // the overlay's own pass (context switch, the frame read back, the drawing), once the app's frame is done
+   int64_t t0 = 0;
+   if (c && load_gl()) {
+      gl.Finish();
+      t0 = now_us();
+   }
+#endif
    if (c && egl.MakeCurrent(dpy, surf, surf, c->ctx)) {
       if (gl_setup(c))
          draw(c, w, h);
+#ifdef OV_PROFILE
+      if (t0)
+         profile(t0);
+#endif
       ok = damage ? damage(dpy, surf, rects_in, n_rects) : egl.SwapBuffers(dpy, surf);
       if (!egl.MakeCurrent(dpy, draw_surf, read_surf, app))
          say("couldn't give the app its context back");

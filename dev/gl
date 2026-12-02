@@ -91,6 +91,9 @@ build_egl_overlay() {
     make -s -C "$t" clean
     make -s -C "$t" CFLAGS="-O2 -Wextra"
     cp "$t/libEGL-overlay.so.1" "$OUT/libEGL-overlay.so.1.$ARCH"
+    make -s -C "$t" clean
+    make -s -C "$t" CC=arm-linux-gnueabihf-gcc CFLAGS="-O2 $ARMFLAGS" libEGL-overlay-profile.so.1
+    arm-linux-gnueabihf-strip -o "$OUT/libEGL-overlay-profile.so.1.armhf" "$t/libEGL-overlay-profile.so.1"
     echo "OK egl-overlay: dev/out/libEGL-overlay.so.1.armhf ($(stat -c %s "$OUT/libEGL-overlay.so.1.armhf") bytes, glibc max $(arm-linux-gnueabihf-objdump -T "$OUT/libEGL-overlay.so.1.armhf" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)); native: dev/out/libEGL-overlay.so.1.$ARCH"
 }
 
