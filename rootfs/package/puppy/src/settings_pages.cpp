@@ -54,7 +54,7 @@ static const char* const kShortcuts[][2] = {
     {"Right stick up/down", "Scroll the description"},
     {"A", "Launch"},
     {"Y", "Add to / remove from My List"},
-    {"L2 + R2", "Game options: rename, move to trash"},
+    {"L2 + R2", "Game options: rename, move to trash, keep on Mesa"},
     {"X", "Search by name"},
     {"B", "Clear the search"},
     {"SELECT", "Autolaunch on boot"},
@@ -177,6 +177,29 @@ std::vector<Row> SettingsScreen::displayPage() {
     output.enabled = audio.outputSwitch;
     if (!output.enabled) output.hint = "Automatic: plugging headphones in moves the sound from the speakers to them.";
     rows.push_back(std::move(output));
+    // ARM's Mali driver, for the apps that say they run on it; not on a console without the Mali-400
+    if (mali == MaliState::Unavailable) return rows;
+    const bool ready = mali == MaliState::Installed;
+    Row driver = Row::choice("GPU driver", {"Mesa (lima)", "ARM (Mali)"}, ready && prefs.gpuMali ? 1 : 0, [this](int i) {
+        prefs.gpuMali = i == 1;
+        prefs.save();
+    });
+    driver.rawChoices = true;
+    driver.enabled = ready;
+    driver.hint = ready ? "Ports and apps run faster on ARM's driver, without the overlay; emulators stay on Mesa. L2 + R2 keeps a game on Mesa."
+                        : "To use ARM's driver, copy its libMali.so (r6p2, fbdev) to HOME.";
+    rows.push_back(std::move(driver));
+    if (mali == MaliState::InHome)
+        rows.push_back(Row::action("Install ARM's driver", [this] {
+            if (!installMali()) {
+                Dialog d;
+                d.title = "Install ARM's driver";
+                d.message = "The libMali.so in HOME isn't the one this needs: ARM's r6p2, fbdev build.";
+                d.choices = {"OK"};
+                app.push(std::make_unique<DialogScreen>(app, d, [](int) {}));
+            }
+            mali = maliState();
+        }));
     return rows;
 }
 

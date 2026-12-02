@@ -17,7 +17,8 @@ usage: dev/gl <command> [args]
   app puppy                 the launcher: armhf + native binaries
   deploy <overlay files>... dev/out/deploy.tar.gz: the built apps + rootfs-overlay files, console paths
   shot <app> <name> <keys>  native app in Xvfb, a screenshot at each "|" (keys: xdotool names, "_" waits 1 s)
-  scenes [dir]              launcher scenes of dev/scenes, one screenshot each (default dev/out/scenes)
+  scenes [dir] [name...]    launcher scenes of dev/scenes, one screenshot each (default dev/out/scenes),
+                            or only the scenes named
   scenes-diff <dir> <dir>   the scenes whose screenshots differ between two runs, pixel by pixel
   rootfs [make targets]     Buildroot, incremental (e.g. mesa3d-rebuild, puppy-rebuild)
   slim [-n]                 empty Buildroot's build dirs that nobody rebuilds by hand, stamps kept (-n: only list)
@@ -47,7 +48,7 @@ if [ ! -f /.dockerenv ] && [ -z "${GL_NATIVE:-}" ]; then
         fi
         tty=; [ -t 0 ] && tty=-t
         exec docker run --rm -i $tty --privileged -v "$REPO:/repo" -v $VOLUME:/work \
-            -e GL_JOBS="${GL_JOBS:-}" $IMAGE /repo/dev/gl "$@"
+            -e GL_JOBS="${GL_JOBS:-}" -e GL_FAKE_MALI="${GL_FAKE_MALI:-}" $IMAGE /repo/dev/gl "$@"
     fi
     command -v arm-linux-gnueabihf-g++ >/dev/null || { echo "no docker and no armhf cross compiler: see dev/README.md"; exit 1; }
     export GL_NATIVE=1
@@ -89,6 +90,12 @@ fake_device() {
     for s in nes snes gba gb gbc genesis psx; do mkdir -p /home/player/roms/$s/icons; done
     mkdir -p /usr/share/credits; cp "$OVERLAY/usr/share/credits/credits.ini" /usr/share/credits/
     [ -x /usr/bin/credits ] || { echo "#!/bin/sh" > /usr/bin/credits; chmod +x /usr/bin/credits; }   # Puppy shows Credits when the app is there
+    # a GA36's image has ARM's kernel driver; GL_FAKE_MALI=in-home or installed shows Display & Audio's other states
+    mkdir -p /usr/lib/mali; : > /usr/lib/mali/mali.ko
+    case ${GL_FAKE_MALI:-} in
+        in-home) : > /home/player/libMali.so ;;
+        installed) : > /usr/lib/mali/libMali.so ;;
+    esac
 }
 
 shot() {
@@ -115,11 +122,12 @@ shot() {
 # are throwaway), so two runs come out the same and nothing is left on the machine.
 scenes() {
     local out=${1:-$OUT/scenes}
+    [ $# -gt 0 ] && shift
     build_app puppy >/dev/null
     gcc -shared -fPIC -O2 -o "$WORK/scene-shim.so" "$DEV/scenes/shim.c" -ldl
     fake_device
     rm -rf "$out"; mkdir -p "$out"
-    unshare -m "$DEV/gl" _scenes "$(cd "$out" && pwd)"
+    unshare -m "$DEV/gl" _scenes "$(cd "$out" && pwd)" "$@"
 }
 
 # dev/scenes/games.txt -> ROM folders in $1, with generated covers and gamelist.xml files
@@ -159,7 +167,8 @@ scene_puppy() {
 
 # Inside the namespace of scenes(): one fresh Puppy per line of dev/scenes/scenes.txt
 scenes_run() {
-    local out=$1 epoch name view tabs lang keys k pid n=0 bat=/sys/class/power_supply/battery
+    local out=$1 epoch name view tabs lang keys k pid n=0 bat=/sys/class/power_supply/battery only
+    shift; only=" $* "
     epoch=$(date -u -d '2026-10-08 12:30' +%s)
     for d in /home/player /dev/shm /media /sys/class/power_supply; do mkdir -p $d; mount -t tmpfs none $d; done
     mkdir $bat; echo Battery >$bat/type; echo 82 >$bat/capacity; echo Discharging >$bat/status
@@ -170,6 +179,7 @@ scenes_run() {
     sleep 1
     while read -r name view tabs lang keys <&3; do
         case $name in ''|'#'*) continue ;; esac
+        [ "$only" = "  " ] || case $only in *" $name "*) ;; *) continue ;; esac
         rm -rf /home/player/* /home/player/.[!.]* /dev/shm/*
         cp -a /media/games /home/player/roms
         mkdir -p /home/player/.config/puppy
@@ -275,6 +285,7 @@ ext4() {
     [ -f "$OUT/rootfs.tar" ] || { echo "no dev/out/rootfs.tar: run dev/gl rootfs first"; exit 1; }
     rm -rf "$t"; mkdir -p "$t"
     tar -xpf "$OUT/rootfs.tar" -C "$t"
+    [ ! -f "$OUT/mali.ko" ] || install -D -m 0644 "$OUT/mali.ko" "$t/usr/lib/mali/mali.ko"
     rm -f "$OUT/rootfs.ext4"
     mkfs.ext4 -q -L linux -d "$t" "$OUT/rootfs.ext4" 384M
     rm -rf "$t"
@@ -305,6 +316,12 @@ kernel() {
     ./scripts/config --enable CONFIG_DRM_PANEL_JD9366 --enable CONFIG_GA36MB_GAMEPAD
     make olddefconfig >/dev/null
     make -j"$JOBS" zImage dtbs
+    # ARM's Mali driver, as the kernel's Dockerfile builds it; the rootfs keeps it in /usr/lib/mali
+    make -j"$JOBS" modules >/dev/null
+    rm -rf "$WORK/mali-build"; cp -r "$k/mali" "$WORK/mali-build"
+    make -C "$WORK/mali-build" JOBS="$JOBS" KDIR="$src" USING_UMP=0 BUILD=release USING_PROFILING=0 \
+        MALI_PLATFORM=sunxi USING_DVFS=0 USING_DEVFREQ=0 >/dev/null
+    cp "$WORK/mali-build/mali.ko" "$OUT/mali.ko"
     : > /tmp/empty_ramdisk
     for soc in a33 a23; do
         cat arch/arm/boot/zImage arch/arm/boot/dts/allwinner/ga36mb-$soc-panel$panel.dtb > /tmp/zImage_$soc
@@ -312,7 +329,7 @@ kernel() {
             --board sun8i --pagesize 2048 -o "$OUT/android_boot_$soc.img"
     done
     cp .config "$OUT/kernel_config.txt"
-    echo "dev/out/android_boot_a33.img (sector 172032)"
+    echo "dev/out/android_boot_a33.img (sector 172032), dev/out/mali.ko (rootfs: usr/lib/mali/mali.ko)"
 }
 
 # arm64 kernel for the R36H, from its own worktree of the same tree: the A33's build stays as it is
@@ -432,7 +449,9 @@ deploy() {
     done
     for f in "$@"; do
         f=${f#/}
-        mkdir -p "$s/$(dirname "$f")"; cp -p "$OVERLAY/$f" "$s/$f"
+        mkdir -p "$s/$(dirname "$f")"
+        # the Mali module comes from dev/gl kernel, not from the overlay
+        if [ "$f" = usr/lib/mali/mali.ko ]; then cp -p "$OUT/mali.ko" "$s/$f"; else cp -p "$OVERLAY/$f" "$s/$f"; fi
     done
     tar -C "$s" --owner=0 --group=0 -czf "$OUT/deploy.tar.gz" .
     tar -tzvf "$OUT/deploy.tar.gz" | awk '$1 !~ /^d/ {print $3, $6}'

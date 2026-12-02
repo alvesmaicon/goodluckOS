@@ -27,7 +27,7 @@ void LauncherScreen::onAction(Action a) {
     const bool grid = model.view == View::Grid;
     const bool streaming = grid && theme().showcase;    // a row per tab: up and down change the tab
 
-    if (a == Action::GameMenu) {   // L2 + R2: rename or delete the selected game
+    if (a == Action::GameMenu) {   // L2 + R2: the selected game's options
         openGameMenu();
         return;
     }
@@ -126,16 +126,25 @@ void LauncherScreen::fromKeyboard(KeyboardScreen& k, Action a) {
 
 void LauncherScreen::openGameMenu() {
     const Entry* e = model.selected();
-    if (!e || e->file.empty()) return;
+    if (!e) return;
     const Entry entry = *e;
+    // a game that can run on ARM's Mali driver can be kept on Mesa, here, and taken back
+    const bool gpu = canRunOnMali(entry);
+    const bool mesa = gpu && !runsOnMali(entry);
+    if (entry.file.empty() && !gpu) return;
     Dialog d;
     d.title = "Game options";
     d.subtitle = entry.name;
-    d.choices = {"Rename", "Move to trash"};
+    if (!entry.file.empty()) d.choices = {"Rename", "Move to trash"};
+    if (gpu) d.choices.push_back(mesa ? "Run on ARM's driver" : "Run on Mesa");
     d.bodyY = bodyTop(model.showTabs);
-    app.push(std::make_unique<DialogScreen>(app, d, [this, entry](int choice) {
-        if (choice == 0) openRename(entry);
-        else confirmTrash(entry);
+    app.push(std::make_unique<DialogScreen>(app, d, [this, entry, mesa](int choice) {
+        if (!entry.file.empty() && choice == 0) openRename(entry);
+        else if (!entry.file.empty() && choice == 1) confirmTrash(entry);
+        else {
+            keepOnMesa(entry, !mesa);
+            app.notice(tr(mesa ? "Runs on ARM's driver from now on" : "Runs on Mesa from now on"));
+        }
     }));
 }
 

@@ -1,0 +1,128 @@
+From: Maicon Alves <alvesmaiconn@gmail.com>
+Subject: [PATCH] drm/lima: keep the fence cache for fences that outlive the device
+
+The fence slab was created by the first device's probe and destroyed,
+and set to NULL, by the last device's remove. But a lima fence can be
+referenced after its device is gone: a buffer's reservation object keeps
+the fences of its last jobs, and the buffer can be freed later, by the
+display or by another driver it was shared with. The last dma_fence_put()
+then queues lima_fence_release_rcu(), which calls kmem_cache_free() on a
+cache that no longer exists:
+
+  Call trace:
+   kmem_cache_free from rcu_core+0x204/0x6e0
+   rcu_core from handle_softirqs+0xf0/0x250
+   ...
+  Kernel panic - not syncing: Fatal exception in interrupt
+
+Unbinding lima right after the app that used it exits, to give the GPU
+to another driver, hits this within a second, now and then.
+
+Make the cache the driver's: create it when the module loads and destroy
+it when it unloads, after rcu_barrier(), instead of following the devices.
+
+---
+diff --git a/drivers/gpu/drm/lima/lima_drv.c b/drivers/gpu/drm/lima/lima_drv.c
+index 9a0eb10..4990baa 100644
+--- a/drivers/gpu/drm/lima/lima_drv.c
++++ b/drivers/gpu/drm/lima/lima_drv.c
+@@ -373,10 +373,6 @@ static int lima_pdev_probe(struct platform_device *pdev)
+ 	const struct lima_compatible *comp;
+ 	int err;
+ 
+-	err = lima_sched_slab_init();
+-	if (err)
+-		return err;
+-
+ 	ldev = devm_kzalloc(&pdev->dev, sizeof(*ldev), GFP_KERNEL);
+ 	if (!ldev) {
+ 		err = -ENOMEM;
+@@ -441,7 +437,6 @@ err_out2:
+ err_out1:
+ 	drm_dev_put(ddev);
+ err_out0:
+-	lima_sched_slab_fini();
+ 	return err;
+ }
+ 
+@@ -462,7 +457,6 @@ static void lima_pdev_remove(struct platform_device *pdev)
+ 	lima_device_fini(ldev);
+ 
+ 	drm_dev_put(ddev);
+-	lima_sched_slab_fini();
+ }
+ 
+ static const struct lima_compatible lima_mali400_data = {
+@@ -495,7 +489,27 @@ static struct platform_driver lima_platform_driver = {
+ 	},
+ };
+ 
+-module_platform_driver(lima_platform_driver);
++static int __init lima_init(void)
++{
++	int err;
++
++	err = lima_sched_slab_init();
++	if (err)
++		return err;
++
++	err = platform_driver_register(&lima_platform_driver);
++	if (err)
++		lima_sched_slab_fini();
++	return err;
++}
++module_init(lima_init);
++
++static void __exit lima_exit(void)
++{
++	platform_driver_unregister(&lima_platform_driver);
++	lima_sched_slab_fini();
++}
++module_exit(lima_exit);
+ 
+ MODULE_AUTHOR("Lima Project Developers");
+ MODULE_DESCRIPTION("Lima DRM Driver");
+diff --git a/drivers/gpu/drm/lima/lima_sched.c b/drivers/gpu/drm/lima/lima_sched.c
+index 9a1e6b9..91d6151 100644
+--- a/drivers/gpu/drm/lima/lima_sched.c
++++ b/drivers/gpu/drm/lima/lima_sched.c
+@@ -24,29 +24,24 @@ struct lima_fence {
+ 	struct lima_sched_pipe *pipe;
+ };
+ 
++/*
++ * The driver's, not a device's: a fence can outlive the device that made it
++ * (a buffer's reservation object keeps it), and lima_fence_release_rcu()
++ * can then run after the device is unbound.
++ */
+ static struct kmem_cache *lima_fence_slab;
+-static int lima_fence_slab_refcnt;
+ 
+ int lima_sched_slab_init(void)
+ {
+-	if (!lima_fence_slab) {
+-		lima_fence_slab = kmem_cache_create(
+-			"lima_fence", sizeof(struct lima_fence), 0,
+-			SLAB_HWCACHE_ALIGN, NULL);
+-		if (!lima_fence_slab)
+-			return -ENOMEM;
+-	}
+-
+-	lima_fence_slab_refcnt++;
+-	return 0;
++	lima_fence_slab = kmem_cache_create("lima_fence", sizeof(struct lima_fence), 0,
++					    SLAB_HWCACHE_ALIGN, NULL);
++	return lima_fence_slab ? 0 : -ENOMEM;
+ }
+ 
+ void lima_sched_slab_fini(void)
+ {
+-	if (!--lima_fence_slab_refcnt) {
+-		kmem_cache_destroy(lima_fence_slab);
+-		lima_fence_slab = NULL;
+-	}
++	rcu_barrier();
++	kmem_cache_destroy(lima_fence_slab);
+ }
+ 
+ static inline struct lima_fence *to_lima_fence(struct dma_fence *fence)

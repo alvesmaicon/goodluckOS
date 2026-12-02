@@ -30,6 +30,8 @@ Prefs Prefs::load() {
         else if (line == "loading=text") p.loadingText = true;
         else if (line == "trailer_sound=on") p.trailerSound = true;
         else if (line == "confirm=b") p.confirmBottom = true;
+        else if (line == "gpu=mali") p.gpuMali = true;
+        else if (startsWith(line, "gpu_mesa=") && line.size() > 9) p.gpuMesa.push_back(line.substr(9));
     }
     return p;
 }
@@ -41,7 +43,8 @@ void Prefs::save() const {
         for (std::string line; std::getline(in, line);) {
             if (line.empty() || startsWith(line, "view=") || startsWith(line, "tabs=") || startsWith(line, "language=") ||
                 startsWith(line, "font=") || startsWith(line, "accent=") || startsWith(line, "style=") || startsWith(line, "hidden_tab=") ||
-                startsWith(line, "loading=") || startsWith(line, "trailer_sound=") || startsWith(line, "confirm=")) continue;
+                startsWith(line, "loading=") || startsWith(line, "trailer_sound=") || startsWith(line, "confirm=") ||
+                startsWith(line, "gpu=") || startsWith(line, "gpu_mesa=")) continue;
             lines.push_back(line);
         }
     }
@@ -54,7 +57,9 @@ void Prefs::save() const {
     if (loadingText) lines.push_back("loading=text");
     if (trailerSound) lines.push_back("trailer_sound=on");
     if (confirmBottom) lines.push_back("confirm=b");
+    if (gpuMali) lines.push_back("gpu=mali");
     for (const auto& t : hiddenTabs) lines.push_back("hidden_tab=" + t);
+    for (const auto& g : gpuMesa) lines.push_back("gpu_mesa=" + g);
 
     std::error_code ec;
     fs::create_directories(cfg.configDir, ec);

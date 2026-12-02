@@ -26,3 +26,9 @@ mkdir -p ${TARGET_DIR}/etc/player-flags
 
 # mpv's OSD font (no fontconfig)
 ln -sf /usr/share/fonts/Inter_24pt-Medium.ttf ${TARGET_DIR}/etc/mpv/subfont.ttf
+
+# /bin/sh from a copy of busybox without the setuid bit: started by a user, the setuid one has glibc drop
+# LD_LIBRARY_PATH, which an app's scripts pass on to its programs (apps on ARM's Mali driver find it there)
+cp "$TARGET_DIR/bin/busybox" "$TARGET_DIR/bin/busybox-sh"
+chmod 0755 "$TARGET_DIR/bin/busybox-sh"
+ln -sf busybox-sh "$TARGET_DIR/bin/sh"

@@ -16,6 +16,8 @@ struct Prefs {
     bool loadingText = false;               // "Loading..." instead of the ASCII-art dog while an app starts
     bool trailerSound = false;              // the Showcase style's trailers play with their sound
     bool confirmBottom = false;             // B (bottom) confirms and A (right) goes back
+    bool gpuMali = false;                   // games that can run on ARM's Mali driver do (system/gpu.h)
+    std::vector<std::string> gpuMesa;       // "category\tid" of the games the player keeps on Mesa (L2 + R2)
 
     static Prefs load();
     void save() const;                      // keeps the lines it doesn't know

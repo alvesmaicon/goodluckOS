@@ -26,12 +26,14 @@ RUN dd if=/dev/zero of="goodluck_${VARIANT}.img" bs=512 skip=1 seek=1 count=2621
 COPY "staging/android_boot_${VARIANT}.img" ./
 RUN dd if="android_boot_${VARIANT}.img" of="goodluck_${VARIANT}.img" bs=512 seek=172032 conv=notrunc
 
-COPY staging/rootfs.tar ./
+COPY staging/rootfs.tar staging/mali.ko ./
 RUN guestfish -a "goodluck_${VARIANT}.img" <<EOF
 run
 mkfs-opts ext4 /dev/sda1 label:linux
 mount /dev/sda1 /
 tar-in rootfs.tar /
+mkdir-p /usr/lib/mali
+upload mali.ko /usr/lib/mali/mali.ko
 umount /
 EOF
 
