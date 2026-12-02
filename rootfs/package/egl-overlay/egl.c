@@ -64,13 +64,14 @@ static struct {
    PFNGLENABLEVERTEXATTRIBARRAYPROC EnableVertexAttribArray;
    PFNGLDRAWARRAYSPROC DrawArrays;
    PFNGLFINISHPROC Finish;
+   PFNGLSCISSORPROC Scissor;
 } gl;
 
 static const char *gl_names[] = {
    "glCreateShader", "glShaderSource", "glCompileShader", "glGetShaderiv", "glCreateProgram", "glAttachShader",
    "glBindAttribLocation", "glLinkProgram", "glGetProgramiv", "glUseProgram", "glGetUniformLocation", "glUniform2f",
    "glGenTextures", "glBindTexture", "glTexParameteri", "glTexImage2D", "glPixelStorei", "glEnable",
-   "glBlendFuncSeparate", "glViewport", "glVertexAttribPointer", "glEnableVertexAttribArray", "glDrawArrays", "glFinish",
+   "glBlendFuncSeparate", "glViewport", "glVertexAttribPointer", "glEnableVertexAttribArray", "glDrawArrays", "glFinish", "glScissor",
 };
 _Static_assert(sizeof(gl) == sizeof(gl_names) / sizeof(gl_names[0]) * sizeof(void *), "gl and gl_names differ");
 
@@ -294,6 +295,7 @@ static bool gl_setup(struct context *c)
 
    // the frame's alpha stays as it is
    gl.Enable(GL_BLEND);
+   gl.Enable(GL_SCISSOR_TEST);
    gl.BlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
    for (GLuint i = 0; i < 3; i++)
       gl.EnableVertexAttribArray(i);
@@ -321,6 +323,20 @@ static unsigned add_quads(struct vertex *out, const struct quad *q, unsigned n)
    return v - out;
 }
 
+// the box around what is drawn, so that lima's job reads back and writes only the tiles under it
+static void scissor(const struct vertex *v, unsigned n, EGLint h)
+{
+   float x1 = v[0].x, y1 = v[0].y, x2 = x1, y2 = y1;
+
+   for (unsigned i = 1; i < n; i++) {
+      x1 = v[i].x < x1 ? v[i].x : x1;
+      x2 = v[i].x > x2 ? v[i].x : x2;
+      y1 = v[i].y < y1 ? v[i].y : y1;
+      y2 = v[i].y > y2 ? v[i].y : y2;
+   }
+   gl.Scissor(x1, h - y2, x2 - x1, y2 - y1);
+}
+
 static void draw(struct context *c, EGLint w, EGLint h)
 {
    static struct vertex v[2 * MAX_QUADS * 6];
@@ -328,6 +344,7 @@ static void draw(struct context *c, EGLint w, EGLint h)
 
    n += add_quads(v + n, glyphs, num_glyphs);
    gl.Viewport(0, 0, w, h);
+   scissor(v, n, h);
    gl.Uniform2f(c->scale, 2.0f / w, -2.0f / h);
    gl.VertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(*v), &v[0].x);
    gl.VertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(*v), &v[0].u);
