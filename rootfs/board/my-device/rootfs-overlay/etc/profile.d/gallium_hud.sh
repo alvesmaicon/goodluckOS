@@ -22,10 +22,10 @@ hud_status=""
 [ "$HUD_STATUS_BATTERY" = true ] && hud_status="${hud_status:+$hud_status,}battery"
 [ "$HUD_STATUS_AUDIO" = true ] && hud_status="${hud_status:+$hud_status,}audio"
 [ "$HUD_STATUS_GAME" = true ] || hud_status=""
-export GALLIUM_HUD_STATUS="${hud_status:-0}"
-export GALLIUM_HUD_STATUS_OPACITY=$HUD_STATUS_OPACITY
-export GALLIUM_HUD_STATUS_SCALE=$HUD_STATUS_SCALE
-export GALLIUM_HUD_STATUS_CLOCK="$hud_clock"
+export OVERLAY_STATUS="${hud_status:-0}"
+export OVERLAY_STATUS_OPACITY=$HUD_STATUS_OPACITY
+export OVERLAY_STATUS_SCALE=$HUD_STATUS_SCALE
+export OVERLAY_STATUS_CLOCK="$hud_clock"
 # the volume / brightness feedback's colour: the launcher's accent (Interface -> Accent color)
-export GALLIUM_HUD_ACCENT=$HUD_ACCENT
+export OVERLAY_ACCENT=$HUD_ACCENT
 unset HUD_VISIBLE HUD_ITEMS HUD_STYLE HUD_POSITION HUD_STATUS_GAME HUD_STATUS_LAUNCHER HUD_STATUS_DATE HUD_STATUS_TIME HUD_STATUS_BATTERY HUD_STATUS_AUDIO HUD_STATUS_CPU_TEMP HUD_STATUS_PMIC_TEMP HUD_STATUS_OPACITY HUD_STATUS_SCALE HUD_24H HUD_DATE_FORMAT HUD_ACCENT hud_time hud_clock hud_status

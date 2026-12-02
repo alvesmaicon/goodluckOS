@@ -1,6 +1,6 @@
 // The overlay's content, in the launcher's colors and icons: the feedback panel osd-notify.sh writes to /dev/shm/hud-osd
-// (label, value, bar percent or -1), shown 1.5 s, and the status bar GALLIUM_HUD_STATUS lists (gallium_hud.sh): cputemp,
-// pmictemp, clock (in GALLIUM_HUD_STATUS_CLOCK's strftime format), battery and audio (hud-status.sh's /dev/shm/hud-status)
+// (label, value, bar percent or -1), shown 1.5 s, and the status bar OVERLAY_STATUS lists (gallium_hud.sh): cputemp,
+// pmictemp, clock (in OVERLAY_STATUS_CLOCK's strftime format), battery and audio (hud-status.sh's /dev/shm/hud-status)
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <limits.h>
@@ -205,11 +205,11 @@ static void temps_read(void)
 
 static void status_setup(void)
 {
-   const char *env = getenv("GALLIUM_HUD_STATUS");
-   const char *opacity = getenv("GALLIUM_HUD_STATUS_OPACITY");
-   const char *scale = getenv("GALLIUM_HUD_STATUS_SCALE");
-   const char *clock = getenv("GALLIUM_HUD_STATUS_CLOCK");
-   const char *text = getenv("GALLIUM_HUD_TEXT_SCALE");
+   const char *env = getenv("OVERLAY_STATUS");
+   const char *opacity = getenv("OVERLAY_STATUS_OPACITY");
+   const char *scale = getenv("OVERLAY_STATUS_SCALE");
+   const char *clock = getenv("OVERLAY_STATUS_CLOCK");
+   const char *text = getenv("OVERLAY_TEXT_SCALE");
 
    snprintf(status.clock_format, sizeof(status.clock_format), "%s", clock ? clock : "");
    status.show_clock = env && strstr(env, "clock") && status.clock_format[0];
@@ -370,7 +370,7 @@ static void bolt_icon(unsigned x, unsigned y, const float *c)
       quad(x + rows[i][0], y + rows[i][1], rows[i][2], 1, c);
 }
 
-// the feedback's colour: the launcher's accent, as rrggbb in GALLIUM_HUD_ACCENT; yellow by default
+// the feedback's colour: the launcher's accent, as rrggbb in OVERLAY_ACCENT; yellow by default
 static const float *accent_color(void)
 {
    static float c[] = {1, 205 / 255.0, 60 / 255.0, 1};
@@ -380,7 +380,7 @@ static const float *accent_color(void)
 
    if (!read) {
       read = true;
-      env = getenv("GALLIUM_HUD_ACCENT");
+      env = getenv("OVERLAY_ACCENT");
       if (env && strlen(env) == 6 && sscanf(env, "%6x", &rgb) == 1) {
          c[0] = (rgb >> 16 & 0xff) / 255.0;
          c[1] = (rgb >> 8 & 0xff) / 255.0;
