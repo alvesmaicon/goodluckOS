@@ -83,6 +83,7 @@ static struct {
    PFNGLISENABLEDPROC IsEnabled;
    PFNGLGETINTEGERVPROC GetIntegerv;
    PFNGLGETBOOLEANVPROC GetBooleanv;
+   PFNGLGETFLOATVPROC GetFloatv;
    PFNGLGETSTRINGPROC GetString;
    PFNGLBLENDFUNCSEPARATEPROC BlendFuncSeparate;
    PFNGLBLENDEQUATIONSEPARATEPROC BlendEquationSeparate;
@@ -97,16 +98,17 @@ static struct {
    PFNGLGETVERTEXATTRIBIVPROC GetVertexAttribiv;
    PFNGLGETVERTEXATTRIBPOINTERVPROC GetVertexAttribPointerv;
    PFNGLDRAWARRAYSPROC DrawArrays;
+   PFNGLLINEWIDTHPROC LineWidth;
 } gl;
 
 static const char *gl_names[] = {
    "glCreateShader", "glShaderSource", "glCompileShader", "glGetShaderiv", "glDeleteShader", "glCreateProgram",
    "glAttachShader", "glBindAttribLocation", "glLinkProgram", "glGetProgramiv", "glUseProgram",
    "glGetUniformLocation", "glUniform2f", "glGenTextures", "glBindTexture", "glTexParameteri", "glTexImage2D",
-   "glPixelStorei", "glActiveTexture", "glEnable", "glDisable", "glIsEnabled", "glGetIntegerv", "glGetBooleanv",
+   "glPixelStorei", "glActiveTexture", "glEnable", "glDisable", "glIsEnabled", "glGetIntegerv", "glGetBooleanv", "glGetFloatv",
    "glGetString", "glBlendFuncSeparate", "glBlendEquationSeparate", "glColorMask", "glViewport", "glScissor",
    "glBindBuffer", "glBindFramebuffer", "glVertexAttribPointer", "glEnableVertexAttribArray",
-   "glDisableVertexAttribArray", "glGetVertexAttribiv", "glGetVertexAttribPointerv", "glDrawArrays",
+   "glDisableVertexAttribArray", "glGetVertexAttribiv", "glGetVertexAttribPointerv", "glDrawArrays", "glLineWidth",
 };
 _Static_assert(sizeof(gl) == ARRAY_SIZE(gl_names) * sizeof(void *), "gl and gl_names differ");
 
@@ -134,8 +136,8 @@ static struct context {
 struct quad {
    float x1, y1, x2, y2, u1, v1, u2, v2, color[4];
 };
-static struct quad rects[MAX_QUADS], glyphs[MAX_QUADS];
-static unsigned num_rects, num_glyphs;
+static struct quad rects[MAX_QUADS], glyphs[MAX_QUADS], lines[MAX_QUADS];
+static unsigned num_rects, num_glyphs, num_lines;
 
 struct vertex {
    float x, y, u, v, color[4];
@@ -241,6 +243,13 @@ void ov_glyph(unsigned x1, unsigned y1, unsigned x2, unsigned y2, unsigned char 
       return;
    glyphs[num_glyphs++] = (struct quad){x1, y1, x2, y2, u / FONT_W, v / FONT_H, (u + GLYPH_W) / FONT_W,
                                         (v + GLYPH_H) / FONT_H, {color[0], color[1], color[2], 1}};
+}
+
+void ov_line(float x1, float y1, float x2, float y2, const float *color)
+{
+   if (num_lines == MAX_QUADS)
+      return;
+   lines[num_lines++] = (struct quad){x1, y1, x2, y2, -1, -1, -1, -1, {color[0], color[1], color[2], color[3]}};
 }
 
 static GLuint shader(GLenum type, const char *src)
@@ -361,6 +370,7 @@ static const GLenum caps[] = {
 struct state {
    GLint program, array_buffer, active_texture, texture, draw_fb, read_fb, vao, sampler;
    GLint viewport[4], scissor[4], blend[6];
+   GLfloat line_width;
    GLboolean color_mask[4], enabled[ARRAY_SIZE(caps)];
    struct {
       GLint on, size, type, normalized, stride, buffer, divisor, integer;
@@ -391,6 +401,8 @@ static void save(struct context *c, struct state *s)
    for (unsigned i = 0; i < ARRAY_SIZE(blend_names); i++)
       gl.GetIntegerv(blend_names[i], &s->blend[i]);
    gl.GetBooleanv(GL_COLOR_WRITEMASK, s->color_mask);
+   if (num_lines)
+      gl.GetFloatv(GL_LINE_WIDTH, &s->line_width);
    for (unsigned i = 0; i < ncaps; i++)
       s->enabled[i] = gl.IsEnabled(caps[i]);
 }
@@ -447,6 +459,8 @@ static void enter(struct context *c, struct state *s)
    gl.BlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
    gl.BlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
    gl.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+   if (num_lines)
+      gl.LineWidth(1);
 }
 
 static void leave(struct context *c, struct state *s)
@@ -484,6 +498,8 @@ static void leave(struct context *c, struct state *s)
    gl.BlendFuncSeparate(s->blend[0], s->blend[1], s->blend[2], s->blend[3]);
    gl.BlendEquationSeparate(s->blend[4], s->blend[5]);
    gl.ColorMask(s->color_mask[0], s->color_mask[1], s->color_mask[2], s->color_mask[3]);
+   if (num_lines)
+      gl.LineWidth(s->line_width);
    for (unsigned i = 0; i < ncaps; i++) {
       if (i < 2 && !s->enabled[i])
          gl.Disable(caps[i]);
@@ -512,7 +528,7 @@ static unsigned add_quads(struct vertex *out, const struct quad *q, unsigned n)
    return v - out;
 }
 
-// the box around what is drawn: lima only works on the tiles under it
+// the box around what is drawn (a pixel more for the lines): lima only works on the tiles under it
 static void scissor(const struct vertex *v, unsigned n, EGLint h)
 {
    float x1 = v[0].x, y1 = v[0].y, x2 = x1, y2 = y1;
@@ -523,16 +539,22 @@ static void scissor(const struct vertex *v, unsigned n, EGLint h)
       y1 = v[i].y < y1 ? v[i].y : y1;
       y2 = v[i].y > y2 ? v[i].y : y2;
    }
+   x1 -= 1, y1 -= 1, x2 += 1, y2 += 1;
    gl.Scissor(x1, h - y2, x2 - x1, y2 - y1);
 }
 
 static void draw(struct context *c, EGLint w, EGLint h)
 {
-   static struct vertex v[2 * MAX_QUADS * 6];
+   static struct vertex v[2 * MAX_QUADS * 6 + MAX_QUADS * 2];
    struct state s;
-   unsigned n = add_quads(v, rects, num_rects);
+   unsigned n = add_quads(v, rects, num_rects), tris;
 
    n += add_quads(v + n, glyphs, num_glyphs);
+   tris = n;
+   for (unsigned i = 0; i < num_lines; i++) {
+      v[n++] = corner(lines[i].x1, lines[i].y1, -1, -1, lines[i].color);
+      v[n++] = corner(lines[i].x2, lines[i].y2, -1, -1, lines[i].color);
+   }
    save(c, &s);
    enter(c, &s);
    gl.Viewport(0, 0, w, h);
@@ -541,7 +563,10 @@ static void draw(struct context *c, EGLint w, EGLint h)
    gl.VertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(*v), &v[0].x);
    gl.VertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(*v), &v[0].u);
    gl.VertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(*v), v[0].color);
-   gl.DrawArrays(GL_TRIANGLES, 0, n);
+   if (tris)
+      gl.DrawArrays(GL_TRIANGLES, 0, tris);
+   if (n > tris)
+      gl.DrawArrays(GL_LINES, tris, n - tris);
    leave(c, &s);
 }
 
@@ -681,11 +706,16 @@ static EGLBoolean swap(EGLDisplay dpy, EGLSurface surf, const EGLint *r, EGLint 
    if (!loaded)
       return EGL_FALSE;
    pthread_mutex_lock(&lock);
-   num_rects = num_glyphs = 0;
-   if (hud_update(now_ms()) && egl.QuerySurface(dpy, surf, EGL_WIDTH, &w) &&
-       egl.QuerySurface(dpy, surf, EGL_HEIGHT, &h) && w > 0 && h > 0)
+   int64_t now = now_ms();
+   bool graphs = graphs_update(now), hud = hud_update(now);
+
+   num_rects = num_glyphs = num_lines = 0;
+   if ((graphs || hud) && egl.QuerySurface(dpy, surf, EGL_WIDTH, &w) &&
+       egl.QuerySurface(dpy, surf, EGL_HEIGHT, &h) && w > 0 && h > 0) {
+      graphs_layout(w, h);
       hud_layout(w);
-   if (num_rects || num_glyphs)
+   }
+   if (num_rects || num_glyphs || num_lines)
       overlay(dpy, surf, w, h);
    pthread_mutex_unlock(&lock);
    return damage ? damage(dpy, surf, r, n) : egl.SwapBuffers(dpy, surf);

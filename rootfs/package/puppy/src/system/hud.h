@@ -1,5 +1,5 @@
 #pragma once
-// The Gallium HUD's options: ~/.config/gallium_hud.conf over the system's defaults. They're the
+// The overlay's options: ~/.config/gallium_hud.conf over the system's defaults. They're the
 // status bar, in games (read by /etc/profile.d/gallium_hud.sh when an app starts) and as the
 // launcher's top bar, the performance overlay, and the clock's date format and 12/24 hours.
 #include <string>
