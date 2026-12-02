@@ -1,7 +1,7 @@
 // The libEGL apps load. Every EGL call goes to the GPU driver's own (libEGL-driver.so.1: Mesa's libEGL, or ARM's
 // libMali.so from /usr/lib/mali, which appd puts first in LD_LIBRARY_PATH): this library only defines what it needs to
-// see. eglSwapBuffers draws the overlay (hud.c) over the frame first, in a GLES2 context of its own on the app's
-// surface, so the app's GL state is never touched.
+// see. eglSwapBuffers first draws the overlay (hud.c) over the frame, as part of it, in the app's own GLES 2/3 context,
+// putting back every piece of GL state it touches; a GLES 1 app gets it from a GLES2 context of its own.
 #define _GNU_SOURCE
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -9,6 +9,7 @@
 #include <dlfcn.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include "font.h"
@@ -17,9 +18,25 @@
 // only what this library defines is exported: the rest of the driver's EGL is found behind it
 #define EXPORT __attribute__((visibility("default")))
 #define MAX_QUADS 512
-#define MAX_CONTEXTS 4
+#define MAX_CONTEXTS 8
 #define FONT_W 128
 #define FONT_H 256
+#define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
+
+// GLES 3 and OES_vertex_array_object state, by value: gl2.h has none of it
+#define OV_VERTEX_ARRAY_BINDING 0x85B5
+#define OV_SAMPLER_BINDING 0x8919
+#define OV_RASTERIZER_DISCARD 0x8C89
+#define OV_READ_FRAMEBUFFER 0x8CA8
+#define OV_DRAW_FRAMEBUFFER 0x8CA9
+#define OV_READ_FRAMEBUFFER_BINDING 0x8CAA
+#define OV_VERTEX_ATTRIB_ARRAY_DIVISOR 0x88FE
+#define OV_VERTEX_ATTRIB_ARRAY_INTEGER 0x88FD
+#define OV_PIXEL_UNPACK_BUFFER 0x88EC
+#define OV_PIXEL_UNPACK_BUFFER_BINDING 0x88EF
+#define OV_UNPACK_ROW_LENGTH 0x0CF2
+#define OV_UNPACK_SKIP_ROWS 0x0CF3
+#define OV_UNPACK_SKIP_PIXELS 0x0CF4
 
 typedef void (*proc)(void);
 typedef EGLBoolean (*swap_damage_fn)(EGLDisplay, EGLSurface, const EGLint *, EGLint);
@@ -29,10 +46,12 @@ static struct {
    swap_damage_fn SwapBuffersWithDamageKHR, SwapBuffersWithDamageEXT;
    proc (*GetProcAddress)(const char *);
    EGLBoolean (*Terminate)(EGLDisplay);
+   EGLBoolean (*DestroyContext)(EGLDisplay, EGLContext);
    EGLContext (*GetCurrentContext)(void);
    EGLSurface (*GetCurrentSurface)(EGLint);
    EGLBoolean (*MakeCurrent)(EGLDisplay, EGLSurface, EGLSurface, EGLContext);
    EGLContext (*CreateContext)(EGLDisplay, EGLConfig, EGLContext, const EGLint *);
+   EGLBoolean (*QueryContext)(EGLDisplay, EGLContext, EGLint, EGLint *);
    EGLBoolean (*QuerySurface)(EGLDisplay, EGLSurface, EGLint, EGLint *);
    EGLBoolean (*ChooseConfig)(EGLDisplay, const EGLint *, EGLConfig *, EGLint, EGLint *);
    EGLenum (*QueryAPI)(void);
@@ -44,6 +63,7 @@ static struct {
    PFNGLSHADERSOURCEPROC ShaderSource;
    PFNGLCOMPILESHADERPROC CompileShader;
    PFNGLGETSHADERIVPROC GetShaderiv;
+   PFNGLDELETESHADERPROC DeleteShader;
    PFNGLCREATEPROGRAMPROC CreateProgram;
    PFNGLATTACHSHADERPROC AttachShader;
    PFNGLBINDATTRIBLOCATIONPROC BindAttribLocation;
@@ -57,31 +77,57 @@ static struct {
    PFNGLTEXPARAMETERIPROC TexParameteri;
    PFNGLTEXIMAGE2DPROC TexImage2D;
    PFNGLPIXELSTOREIPROC PixelStorei;
+   PFNGLACTIVETEXTUREPROC ActiveTexture;
    PFNGLENABLEPROC Enable;
+   PFNGLDISABLEPROC Disable;
+   PFNGLISENABLEDPROC IsEnabled;
+   PFNGLGETINTEGERVPROC GetIntegerv;
+   PFNGLGETBOOLEANVPROC GetBooleanv;
+   PFNGLGETSTRINGPROC GetString;
    PFNGLBLENDFUNCSEPARATEPROC BlendFuncSeparate;
+   PFNGLBLENDEQUATIONSEPARATEPROC BlendEquationSeparate;
+   PFNGLCOLORMASKPROC ColorMask;
    PFNGLVIEWPORTPROC Viewport;
+   PFNGLSCISSORPROC Scissor;
+   PFNGLBINDBUFFERPROC BindBuffer;
+   PFNGLBINDFRAMEBUFFERPROC BindFramebuffer;
    PFNGLVERTEXATTRIBPOINTERPROC VertexAttribPointer;
    PFNGLENABLEVERTEXATTRIBARRAYPROC EnableVertexAttribArray;
+   PFNGLDISABLEVERTEXATTRIBARRAYPROC DisableVertexAttribArray;
+   PFNGLGETVERTEXATTRIBIVPROC GetVertexAttribiv;
+   PFNGLGETVERTEXATTRIBPOINTERVPROC GetVertexAttribPointerv;
    PFNGLDRAWARRAYSPROC DrawArrays;
-   PFNGLFINISHPROC Finish;
-   PFNGLSCISSORPROC Scissor;
 } gl;
 
 static const char *gl_names[] = {
-   "glCreateShader", "glShaderSource", "glCompileShader", "glGetShaderiv", "glCreateProgram", "glAttachShader",
-   "glBindAttribLocation", "glLinkProgram", "glGetProgramiv", "glUseProgram", "glGetUniformLocation", "glUniform2f",
-   "glGenTextures", "glBindTexture", "glTexParameteri", "glTexImage2D", "glPixelStorei", "glEnable",
-   "glBlendFuncSeparate", "glViewport", "glVertexAttribPointer", "glEnableVertexAttribArray", "glDrawArrays", "glFinish", "glScissor",
+   "glCreateShader", "glShaderSource", "glCompileShader", "glGetShaderiv", "glDeleteShader", "glCreateProgram",
+   "glAttachShader", "glBindAttribLocation", "glLinkProgram", "glGetProgramiv", "glUseProgram",
+   "glGetUniformLocation", "glUniform2f", "glGenTextures", "glBindTexture", "glTexParameteri", "glTexImage2D",
+   "glPixelStorei", "glActiveTexture", "glEnable", "glDisable", "glIsEnabled", "glGetIntegerv", "glGetBooleanv",
+   "glGetString", "glBlendFuncSeparate", "glBlendEquationSeparate", "glColorMask", "glViewport", "glScissor",
+   "glBindBuffer", "glBindFramebuffer", "glVertexAttribPointer", "glEnableVertexAttribArray",
+   "glDisableVertexAttribArray", "glGetVertexAttribiv", "glGetVertexAttribPointerv", "glDrawArrays",
 };
-_Static_assert(sizeof(gl) == sizeof(gl_names) / sizeof(gl_names[0]) * sizeof(void *), "gl and gl_names differ");
+_Static_assert(sizeof(gl) == ARRAY_SIZE(gl_names) * sizeof(void *), "gl and gl_names differ");
 
-// one context per display and config; failed: none could be made, the overlay stays off on that config
+// GLES 3 (or an extension) only
+static struct {
+   void (*BindVertexArray)(GLuint);
+   void (*BindVertexArrayOES)(GLuint);
+   void (*BindSampler)(GLuint, GLuint);
+   void (*VertexAttribDivisor)(GLuint, GLuint);
+   void (*VertexAttribIPointer)(GLuint, GLint, GLenum, GLsizei, const void *);
+   void (*Finish)(void);
+} gl3;
+
+// the overlay's program and font: in an app's context (app set), or in a context of the overlay's own for a GLES 1
+// app's surface config (own set); failed: neither could be made, no overlay there
 static struct context {
    EGLDisplay dpy;
+   EGLContext app, own;
    EGLint config;
-   EGLContext ctx;
-   bool failed;
-   GLuint program;
+   bool failed, es3, vao;
+   GLuint program, texture;
    GLint scale;
 } contexts[MAX_CONTEXTS];
 
@@ -116,23 +162,32 @@ static void load(void)
    egl.SwapBuffers = dlsym(lib, "eglSwapBuffers");
    egl.GetProcAddress = dlsym(lib, "eglGetProcAddress");
    egl.Terminate = dlsym(lib, "eglTerminate");
+   egl.DestroyContext = dlsym(lib, "eglDestroyContext");
    egl.GetCurrentContext = dlsym(lib, "eglGetCurrentContext");
    egl.GetCurrentSurface = dlsym(lib, "eglGetCurrentSurface");
    egl.MakeCurrent = dlsym(lib, "eglMakeCurrent");
    egl.CreateContext = dlsym(lib, "eglCreateContext");
+   egl.QueryContext = dlsym(lib, "eglQueryContext");
    egl.QuerySurface = dlsym(lib, "eglQuerySurface");
    egl.ChooseConfig = dlsym(lib, "eglChooseConfig");
    egl.QueryAPI = dlsym(lib, "eglQueryAPI");
    egl.BindAPI = dlsym(lib, "eglBindAPI");
-   if (!egl.SwapBuffers || !egl.GetProcAddress || !egl.Terminate || !egl.GetCurrentContext ||
-       !egl.GetCurrentSurface || !egl.MakeCurrent || !egl.CreateContext || !egl.QuerySurface ||
-       !egl.ChooseConfig || !egl.QueryAPI || !egl.BindAPI) {
+   if (!egl.SwapBuffers || !egl.GetProcAddress || !egl.Terminate || !egl.DestroyContext ||
+       !egl.GetCurrentContext || !egl.GetCurrentSurface || !egl.MakeCurrent || !egl.CreateContext ||
+       !egl.QueryContext || !egl.QuerySurface || !egl.ChooseConfig || !egl.QueryAPI || !egl.BindAPI) {
       say("the driver's EGL lacks a core function");
       return;
    }
    egl.SwapBuffersWithDamageKHR = (swap_damage_fn)egl.GetProcAddress("eglSwapBuffersWithDamageKHR");
    egl.SwapBuffersWithDamageEXT = (swap_damage_fn)egl.GetProcAddress("eglSwapBuffersWithDamageEXT");
    loaded = true;
+}
+
+static void *gl_proc(void *lib, const char *name)
+{
+   void *f = lib ? dlsym(lib, name) : NULL;
+
+   return f ? f : (void *)egl.GetProcAddress(name);
 }
 
 static bool load_gl(void)
@@ -145,16 +200,20 @@ static bool load_gl(void)
    state = -1;
    // the driver's GLES2: Mesa's, or libMali.so through /usr/lib/mali's link
    lib = dlopen("libGLESv2.so.2", RTLD_NOW | RTLD_LOCAL);
-   for (unsigned i = 0; i < sizeof(gl_names) / sizeof(gl_names[0]); i++) {
-      void *f = lib ? dlsym(lib, gl_names[i]) : NULL;
-      if (!f)
-         f = (void *)egl.GetProcAddress(gl_names[i]);
+   for (unsigned i = 0; i < ARRAY_SIZE(gl_names); i++) {
+      void *f = gl_proc(lib, gl_names[i]);
       if (!f) {
          say("the driver's GLES2 lacks a function");
          return false;
       }
       memcpy((char *)&gl + i * sizeof(void *), &f, sizeof(void *));
    }
+   gl3.BindVertexArray = gl_proc(lib, "glBindVertexArray");
+   gl3.BindVertexArrayOES = gl_proc(lib, "glBindVertexArrayOES");
+   gl3.BindSampler = gl_proc(lib, "glBindSampler");
+   gl3.VertexAttribDivisor = gl_proc(lib, "glVertexAttribDivisor");
+   gl3.VertexAttribIPointer = gl_proc(lib, "glVertexAttribIPointer");
+   gl3.Finish = gl_proc(lib, "glFinish");
    state = 1;
    return true;
 }
@@ -166,32 +225,6 @@ static int64_t now_ms(void)
    clock_gettime(CLOCK_MONOTONIC, &t);
    return t.tv_sec * 1000LL + t.tv_nsec / 1000000;
 }
-
-#ifdef OV_PROFILE
-static int64_t now_us(void)
-{
-   struct timespec t;
-
-   clock_gettime(CLOCK_MONOTONIC, &t);
-   return t.tv_sec * 1000000LL + t.tv_nsec / 1000;
-}
-
-static void profile(int64_t t0)
-{
-   static int64_t sum, worst;
-   static unsigned n;
-   int64_t d;
-
-   gl.Finish();
-   d = now_us() - t0;
-   sum += d;
-   worst = d > worst ? d : worst;
-   if (++n == 300) {
-      fprintf(stderr, "egl-overlay: pass %lld us average, %lld us worst (%u frames)\n", sum / n, worst, n);
-      sum = worst = n = 0;
-   }
-}
-#endif
 
 void ov_rect(unsigned x1, unsigned y1, unsigned x2, unsigned y2, const float *color)
 {
@@ -218,11 +251,15 @@ static GLuint shader(GLenum type, const char *src)
    gl.ShaderSource(s, 1, &src, NULL);
    gl.CompileShader(s);
    gl.GetShaderiv(s, GL_COMPILE_STATUS, &ok);
-   return ok ? s : 0;
+   if (!ok) {
+      gl.DeleteShader(s);
+      return 0;
+   }
+   return s;
 }
 
-// the context's program, font and blending, once: nothing else ever changes them
-static bool gl_setup(struct context *c)
+// the program and the font in the current context, leaving the context's texture and unpack state as they were
+static bool make_objects(struct context *c)
 {
    static const char *vs =
       "attribute vec2 pos;\n"
@@ -247,13 +284,9 @@ static bool gl_setup(struct context *c)
       "}\n";
    static unsigned char pixels[FONT_W * FONT_H];
    static bool drawn;
-   GLuint v, f, p, tex;
-   GLint ok = 0;
+   GLint ok = 0, active, bound, align, unpack[4] = {0};
+   GLuint v, f, p;
 
-   if (c->program)
-      return true;
-   if (!load_gl())
-      return false;
    v = shader(GL_VERTEX_SHADER, vs);
    f = shader(GL_FRAGMENT_SHADER, fs);
    if (!v || !f) {
@@ -267,12 +300,14 @@ static bool gl_setup(struct context *c)
    gl.BindAttribLocation(p, 1, "uv");
    gl.BindAttribLocation(p, 2, "color");
    gl.LinkProgram(p);
+   gl.DeleteShader(v);
+   gl.DeleteShader(f);
    gl.GetProgramiv(p, GL_LINK_STATUS, &ok);
    if (!ok) {
       say("program didn't link");
       return false;
    }
-   gl.UseProgram(p);
+   c->program = p;
    c->scale = gl.GetUniformLocation(p, "scale");
 
    // the 256 glyphs in a 16x16 grid, as Mesa's util_font lays them out
@@ -284,23 +319,177 @@ static bool gl_setup(struct context *c)
                pixels[((ch / 16) * GLYPH_H + row) * FONT_W + (ch % 16) * GLYPH_W + i] =
                   font_8x14[ch][row] & (0x80 >> i) ? 0xff : 0;
    }
-   gl.GenTextures(1, &tex);
-   gl.BindTexture(GL_TEXTURE_2D, tex);
+   gl.GetIntegerv(GL_ACTIVE_TEXTURE, &active);
+   gl.ActiveTexture(GL_TEXTURE0);
+   gl.GetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+   gl.GetIntegerv(GL_UNPACK_ALIGNMENT, &align);
+   if (c->es3) {
+      const GLenum names[] = {OV_PIXEL_UNPACK_BUFFER_BINDING, OV_UNPACK_ROW_LENGTH, OV_UNPACK_SKIP_ROWS,
+                              OV_UNPACK_SKIP_PIXELS};
+      for (unsigned i = 0; i < 4; i++)
+         gl.GetIntegerv(names[i], &unpack[i]);
+      gl.BindBuffer(OV_PIXEL_UNPACK_BUFFER, 0);
+      for (unsigned i = 1; i < 4; i++)
+         gl.PixelStorei(names[i], 0);
+   }
+   gl.GenTextures(1, &c->texture);
+   gl.BindTexture(GL_TEXTURE_2D, c->texture);
    gl.PixelStorei(GL_UNPACK_ALIGNMENT, 1);
    gl.TexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, FONT_W, FONT_H, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, pixels);
    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+   gl.PixelStorei(GL_UNPACK_ALIGNMENT, align);
+   if (c->es3) {
+      gl.BindBuffer(OV_PIXEL_UNPACK_BUFFER, unpack[0]);
+      gl.PixelStorei(OV_UNPACK_ROW_LENGTH, unpack[1]);
+      gl.PixelStorei(OV_UNPACK_SKIP_ROWS, unpack[2]);
+      gl.PixelStorei(OV_UNPACK_SKIP_PIXELS, unpack[3]);
+   }
+   gl.BindTexture(GL_TEXTURE_2D, bound);
+   gl.ActiveTexture(active);
+   return true;
+}
 
-   // the frame's alpha stays as it is
+// what drawing the overlay changes, as the app left it
+static const GLenum caps[] = {
+   GL_BLEND, GL_SCISSOR_TEST, GL_DEPTH_TEST, GL_STENCIL_TEST, GL_CULL_FACE, GL_POLYGON_OFFSET_FILL,
+   GL_SAMPLE_ALPHA_TO_COVERAGE, GL_SAMPLE_COVERAGE, OV_RASTERIZER_DISCARD,
+};
+
+struct state {
+   GLint program, array_buffer, active_texture, texture, draw_fb, read_fb, vao, sampler;
+   GLint viewport[4], scissor[4], blend[6];
+   GLboolean color_mask[4], enabled[ARRAY_SIZE(caps)];
+   struct {
+      GLint on, size, type, normalized, stride, buffer, divisor, integer;
+      void *pointer;
+   } attr[3];
+};
+
+static const GLenum blend_names[] = {
+   GL_BLEND_SRC_RGB, GL_BLEND_DST_RGB, GL_BLEND_SRC_ALPHA, GL_BLEND_DST_ALPHA, GL_BLEND_EQUATION_RGB,
+   GL_BLEND_EQUATION_ALPHA,
+};
+
+static void save(struct context *c, struct state *s)
+{
+   unsigned ncaps = ARRAY_SIZE(caps) - !c->es3;
+
+   memset(s, 0, sizeof(*s));
+   gl.GetIntegerv(GL_CURRENT_PROGRAM, &s->program);
+   gl.GetIntegerv(GL_ARRAY_BUFFER_BINDING, &s->array_buffer);
+   gl.GetIntegerv(GL_ACTIVE_TEXTURE, &s->active_texture);
+   gl.GetIntegerv(GL_FRAMEBUFFER_BINDING, &s->draw_fb);
+   if (c->es3)
+      gl.GetIntegerv(OV_READ_FRAMEBUFFER_BINDING, &s->read_fb);
+   if (c->vao)
+      gl.GetIntegerv(OV_VERTEX_ARRAY_BINDING, &s->vao);
+   gl.GetIntegerv(GL_VIEWPORT, s->viewport);
+   gl.GetIntegerv(GL_SCISSOR_BOX, s->scissor);
+   for (unsigned i = 0; i < ARRAY_SIZE(blend_names); i++)
+      gl.GetIntegerv(blend_names[i], &s->blend[i]);
+   gl.GetBooleanv(GL_COLOR_WRITEMASK, s->color_mask);
+   for (unsigned i = 0; i < ncaps; i++)
+      s->enabled[i] = gl.IsEnabled(caps[i]);
+}
+
+static void bind_vao(struct context *c, GLuint vao)
+{
+   if (c->es3 && gl3.BindVertexArray)
+      gl3.BindVertexArray(vao);
+   else if (gl3.BindVertexArrayOES)
+      gl3.BindVertexArrayOES(vao);
+}
+
+// the overlay's state, after saving the app's vertex array 0 attributes, unit 0 and framebuffer
+static void enter(struct context *c, struct state *s)
+{
+   unsigned ncaps = ARRAY_SIZE(caps) - !c->es3;
+
+   if (s->vao)
+      bind_vao(c, 0);
+   for (GLuint i = 0; i < 3; i++) {
+      gl.GetVertexAttribiv(i, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &s->attr[i].on);
+      gl.GetVertexAttribiv(i, GL_VERTEX_ATTRIB_ARRAY_SIZE, &s->attr[i].size);
+      gl.GetVertexAttribiv(i, GL_VERTEX_ATTRIB_ARRAY_TYPE, &s->attr[i].type);
+      gl.GetVertexAttribiv(i, GL_VERTEX_ATTRIB_ARRAY_NORMALIZED, &s->attr[i].normalized);
+      gl.GetVertexAttribiv(i, GL_VERTEX_ATTRIB_ARRAY_STRIDE, &s->attr[i].stride);
+      gl.GetVertexAttribiv(i, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, &s->attr[i].buffer);
+      gl.GetVertexAttribPointerv(i, GL_VERTEX_ATTRIB_ARRAY_POINTER, &s->attr[i].pointer);
+      if (c->es3) {
+         gl.GetVertexAttribiv(i, OV_VERTEX_ATTRIB_ARRAY_DIVISOR, &s->attr[i].divisor);
+         gl.GetVertexAttribiv(i, OV_VERTEX_ATTRIB_ARRAY_INTEGER, &s->attr[i].integer);
+         if (s->attr[i].divisor && gl3.VertexAttribDivisor)
+            gl3.VertexAttribDivisor(i, 0);
+      }
+      gl.EnableVertexAttribArray(i);
+   }
+   if (s->draw_fb || s->read_fb)
+      gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+   gl.ActiveTexture(GL_TEXTURE0);
+   gl.GetIntegerv(GL_TEXTURE_BINDING_2D, &s->texture);
+   gl.BindTexture(GL_TEXTURE_2D, c->texture);
+   if (c->es3 && gl3.BindSampler) {
+      gl.GetIntegerv(OV_SAMPLER_BINDING, &s->sampler);
+      if (s->sampler)
+         gl3.BindSampler(0, 0);
+   }
+   gl.UseProgram(c->program);
+   gl.BindBuffer(GL_ARRAY_BUFFER, 0);
+   for (unsigned i = 2; i < ncaps; i++)
+      if (s->enabled[i])
+         gl.Disable(caps[i]);
    gl.Enable(GL_BLEND);
    gl.Enable(GL_SCISSOR_TEST);
+   // the frame's alpha stays as it is
    gl.BlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
-   for (GLuint i = 0; i < 3; i++)
-      gl.EnableVertexAttribArray(i);
-   c->program = p;
-   return true;
+   gl.BlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+   gl.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+}
+
+static void leave(struct context *c, struct state *s)
+{
+   unsigned ncaps = ARRAY_SIZE(caps) - !c->es3;
+
+   for (GLuint i = 0; i < 3; i++) {
+      gl.BindBuffer(GL_ARRAY_BUFFER, s->attr[i].buffer);
+      if (s->attr[i].integer && gl3.VertexAttribIPointer)
+         gl3.VertexAttribIPointer(i, s->attr[i].size, s->attr[i].type, s->attr[i].stride, s->attr[i].pointer);
+      else
+         gl.VertexAttribPointer(i, s->attr[i].size, s->attr[i].type, s->attr[i].normalized, s->attr[i].stride,
+                                s->attr[i].pointer);
+      if (!s->attr[i].on)
+         gl.DisableVertexAttribArray(i);
+      if (s->attr[i].divisor && gl3.VertexAttribDivisor)
+         gl3.VertexAttribDivisor(i, s->attr[i].divisor);
+   }
+   gl.BindBuffer(GL_ARRAY_BUFFER, s->array_buffer);
+   if (s->vao)
+      bind_vao(c, s->vao);
+   gl.UseProgram(s->program);
+   gl.BindTexture(GL_TEXTURE_2D, s->texture);
+   if (s->sampler)
+      gl3.BindSampler(0, s->sampler);
+   gl.ActiveTexture(s->active_texture);
+   if (c->es3 && (s->draw_fb || s->read_fb)) {
+      gl.BindFramebuffer(OV_DRAW_FRAMEBUFFER, s->draw_fb);
+      gl.BindFramebuffer(OV_READ_FRAMEBUFFER, s->read_fb);
+   } else if (s->draw_fb) {
+      gl.BindFramebuffer(GL_FRAMEBUFFER, s->draw_fb);
+   }
+   gl.Viewport(s->viewport[0], s->viewport[1], s->viewport[2], s->viewport[3]);
+   gl.Scissor(s->scissor[0], s->scissor[1], s->scissor[2], s->scissor[3]);
+   gl.BlendFuncSeparate(s->blend[0], s->blend[1], s->blend[2], s->blend[3]);
+   gl.BlendEquationSeparate(s->blend[4], s->blend[5]);
+   gl.ColorMask(s->color_mask[0], s->color_mask[1], s->color_mask[2], s->color_mask[3]);
+   for (unsigned i = 0; i < ncaps; i++) {
+      if (i < 2 && !s->enabled[i])
+         gl.Disable(caps[i]);
+      else if (i >= 2 && s->enabled[i])
+         gl.Enable(caps[i]);
+   }
 }
 
 static struct vertex corner(float x, float y, float u, float v, const float *color)
@@ -323,7 +512,7 @@ static unsigned add_quads(struct vertex *out, const struct quad *q, unsigned n)
    return v - out;
 }
 
-// the box around what is drawn, so that lima's job reads back and writes only the tiles under it
+// the box around what is drawn: lima only works on the tiles under it
 static void scissor(const struct vertex *v, unsigned n, EGLint h)
 {
    float x1 = v[0].x, y1 = v[0].y, x2 = x1, y2 = y1;
@@ -340,9 +529,12 @@ static void scissor(const struct vertex *v, unsigned n, EGLint h)
 static void draw(struct context *c, EGLint w, EGLint h)
 {
    static struct vertex v[2 * MAX_QUADS * 6];
+   struct state s;
    unsigned n = add_quads(v, rects, num_rects);
 
    n += add_quads(v + n, glyphs, num_glyphs);
+   save(c, &s);
+   enter(c, &s);
    gl.Viewport(0, 0, w, h);
    scissor(v, n, h);
    gl.Uniform2f(c->scale, 2.0f / w, -2.0f / h);
@@ -350,43 +542,140 @@ static void draw(struct context *c, EGLint w, EGLint h)
    gl.VertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(*v), &v[0].u);
    gl.VertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(*v), v[0].color);
    gl.DrawArrays(GL_TRIANGLES, 0, n);
+   leave(c, &s);
 }
 
-static struct context *context_for(EGLDisplay dpy, EGLSurface surf)
+static struct context *free_context(void)
 {
-   static const EGLint attribs[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
-   struct context *c, *free = NULL;
-   EGLint id = 0, n = 0;
-   EGLConfig config;
+   for (struct context *c = contexts; c < contexts + MAX_CONTEXTS; c++)
+      if (!c->dpy)
+         return c;
+   return NULL;
+}
 
-   if (!egl.QuerySurface(dpy, surf, EGL_CONFIG_ID, &id))
-      return NULL;
-   for (c = contexts; c < contexts + MAX_CONTEXTS; c++) {
-      if (c->dpy == dpy && c->config == id)
+// the app's own context: the overlay's objects in it, made the first time
+static struct context *app_context(EGLDisplay dpy, EGLContext app)
+{
+   struct context *c;
+   const char *version, *ext;
+
+   for (c = contexts; c < contexts + MAX_CONTEXTS; c++)
+      if (c->dpy == dpy && c->app == app)
          return c->failed ? NULL : c;
-      if (!c->dpy && !free)
-         free = c;
-   }
-   if (!free)
+   if (!(c = free_context()))
       return NULL;
-   c = free;
    c->dpy = dpy;
-   c->config = id;
-   const EGLint want[] = {EGL_CONFIG_ID, id, EGL_NONE};
-   if (egl.ChooseConfig(dpy, want, &config, 1, &n) && n == 1)
-      c->ctx = egl.CreateContext(dpy, config, EGL_NO_CONTEXT, attribs);
-   if (!c->ctx) {
-      say("no GLES2 context for the app's surface: no overlay on it");
+   c->app = app;
+   version = (const char *)gl.GetString(GL_VERSION);
+   ext = (const char *)gl.GetString(GL_EXTENSIONS);
+   c->es3 = version && strncmp(version, "OpenGL ES ", 10) == 0 && version[10] >= '3';
+   c->vao = c->es3 ? gl3.BindVertexArray != NULL : ext && strstr(ext, "GL_OES_vertex_array_object") && gl3.BindVertexArrayOES;
+   if (!make_objects(c)) {
       c->failed = true;
       return NULL;
    }
    return c;
 }
 
-static EGLBoolean swap(EGLDisplay dpy, EGLSurface surf, const EGLint *rects_in, EGLint n_rects, swap_damage_fn damage)
+// a GLES 1 app: a GLES2 context of the overlay's own on its surface's config
+static struct context *own_context(EGLDisplay dpy, EGLSurface surf)
+{
+   static const EGLint attribs[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
+   struct context *c;
+   EGLint id = 0, n = 0;
+   EGLConfig config;
+
+   if (!egl.QuerySurface(dpy, surf, EGL_CONFIG_ID, &id))
+      return NULL;
+   for (c = contexts; c < contexts + MAX_CONTEXTS; c++)
+      if (c->dpy == dpy && !c->app && c->config == id)
+         return c->failed ? NULL : c;
+   if (!(c = free_context()))
+      return NULL;
+   c->dpy = dpy;
+   c->config = id;
+   const EGLint want[] = {EGL_CONFIG_ID, id, EGL_NONE};
+   if (egl.ChooseConfig(dpy, want, &config, 1, &n) && n == 1)
+      c->own = egl.CreateContext(dpy, config, EGL_NO_CONTEXT, attribs);
+   if (!c->own) {
+      say("no GLES2 context for a GLES 1 app's surface: no overlay on it");
+      c->failed = true;
+      return NULL;
+   }
+   return c;
+}
+
+#ifdef OV_PROFILE
+static int64_t now_us(void)
+{
+   struct timespec t;
+
+   clock_gettime(CLOCK_MONOTONIC, &t);
+   return t.tv_sec * 1000000LL + t.tv_nsec / 1000;
+}
+
+// the overlay's time on the CPU (OV_FINISH=1: and on the GPU, once the app's frame is done)
+static void profile(int64_t t0)
+{
+   static int64_t sum, worst;
+   static unsigned n;
+   int64_t d;
+
+   if (getenv("OV_FINISH") && gl3.Finish)
+      gl3.Finish();
+   d = now_us() - t0;
+   sum += d;
+   worst = d > worst ? d : worst;
+   if (++n == 300) {
+      fprintf(stderr, "egl-overlay: %lld us average, %lld us worst (%u frames)\n", sum / n, worst, n);
+      sum = worst = n = 0;
+   }
+}
+#endif
+
+// the overlay over the frame about to be swapped, from the app's context or a GLES 1 app's own one
+static void overlay(EGLDisplay dpy, EGLSurface surf, EGLint w, EGLint h)
+{
+   EGLContext app = egl.GetCurrentContext();
+   EGLSurface draw_surf = egl.GetCurrentSurface(EGL_DRAW), read_surf = egl.GetCurrentSurface(EGL_READ);
+   EGLint version = 0;
+   struct context *c;
+
+   if (app == EGL_NO_CONTEXT || draw_surf != surf || !load_gl())
+      return;
+   egl.QueryContext(dpy, app, EGL_CONTEXT_CLIENT_VERSION, &version);
+#ifdef OV_PROFILE
+   if (getenv("OV_FINISH") && gl3.Finish)
+      gl3.Finish();
+   int64_t t0 = now_us();
+#endif
+   if (version >= 2) {
+      if ((c = app_context(dpy, app)))
+         draw(c, w, h);
+   } else {
+      EGLenum api = egl.QueryAPI();
+
+      if (api != EGL_OPENGL_ES_API)
+         egl.BindAPI(EGL_OPENGL_ES_API);
+      if ((c = own_context(dpy, surf)) && egl.MakeCurrent(dpy, surf, surf, c->own)) {
+         if (c->program || make_objects(c))
+            draw(c, w, h);
+         else
+            c->failed = true;
+         if (!egl.MakeCurrent(dpy, draw_surf, read_surf, app))
+            say("couldn't give the app its context back");
+      }
+      if (api != EGL_OPENGL_ES_API)
+         egl.BindAPI(api);
+   }
+#ifdef OV_PROFILE
+   profile(t0);
+#endif
+}
+
+static EGLBoolean swap(EGLDisplay dpy, EGLSurface surf, const EGLint *r, EGLint n, swap_damage_fn damage)
 {
    EGLint w = 0, h = 0;
-   EGLBoolean ok;
 
    pthread_once(&once, load);
    if (!loaded)
@@ -396,46 +685,10 @@ static EGLBoolean swap(EGLDisplay dpy, EGLSurface surf, const EGLint *rects_in, 
    if (hud_update(now_ms()) && egl.QuerySurface(dpy, surf, EGL_WIDTH, &w) &&
        egl.QuerySurface(dpy, surf, EGL_HEIGHT, &h) && w > 0 && h > 0)
       hud_layout(w);
-   if (!num_rects && !num_glyphs) {
-      pthread_mutex_unlock(&lock);
-      return damage ? damage(dpy, surf, rects_in, n_rects) : egl.SwapBuffers(dpy, surf);
-   }
-
-   EGLContext app = egl.GetCurrentContext();
-   EGLSurface draw_surf = egl.GetCurrentSurface(EGL_DRAW), read_surf = egl.GetCurrentSurface(EGL_READ);
-   EGLenum api = egl.QueryAPI();
-   struct context *c = NULL;
-
-   if (app != EGL_NO_CONTEXT && draw_surf == surf) {
-      if (api != EGL_OPENGL_ES_API)
-         egl.BindAPI(EGL_OPENGL_ES_API);
-      c = context_for(dpy, surf);
-   }
-#ifdef OV_PROFILE
-   // the overlay's own pass (context switch, the frame read back, the drawing), once the app's frame is done
-   int64_t t0 = 0;
-   if (c && load_gl()) {
-      gl.Finish();
-      t0 = now_us();
-   }
-#endif
-   if (c && egl.MakeCurrent(dpy, surf, surf, c->ctx)) {
-      if (gl_setup(c))
-         draw(c, w, h);
-#ifdef OV_PROFILE
-      if (t0)
-         profile(t0);
-#endif
-      ok = damage ? damage(dpy, surf, rects_in, n_rects) : egl.SwapBuffers(dpy, surf);
-      if (!egl.MakeCurrent(dpy, draw_surf, read_surf, app))
-         say("couldn't give the app its context back");
-   } else {
-      ok = damage ? damage(dpy, surf, rects_in, n_rects) : egl.SwapBuffers(dpy, surf);
-   }
-   if (c && api != EGL_OPENGL_ES_API)
-      egl.BindAPI(api);
+   if (num_rects || num_glyphs)
+      overlay(dpy, surf, w, h);
    pthread_mutex_unlock(&lock);
-   return ok;
+   return damage ? damage(dpy, surf, r, n) : egl.SwapBuffers(dpy, surf);
 }
 
 EXPORT EGLBoolean eglSwapBuffers(EGLDisplay dpy, EGLSurface surf)
@@ -453,7 +706,21 @@ static EGLBoolean swap_damage_ext(EGLDisplay dpy, EGLSurface surf, const EGLint 
    return swap(dpy, surf, r, n, egl.SwapBuffersWithDamageEXT);
 }
 
-// the display's contexts go with it
+// the overlay's objects go with the context they live in
+EXPORT EGLBoolean eglDestroyContext(EGLDisplay dpy, EGLContext ctx)
+{
+   pthread_once(&once, load);
+   if (!loaded)
+      return EGL_FALSE;
+   pthread_mutex_lock(&lock);
+   for (struct context *c = contexts; c < contexts + MAX_CONTEXTS; c++)
+      if (c->dpy == dpy && c->app == ctx)
+         memset(c, 0, sizeof(*c));
+   pthread_mutex_unlock(&lock);
+   return egl.DestroyContext(dpy, ctx);
+}
+
+// and the display's contexts with it
 EXPORT EGLBoolean eglTerminate(EGLDisplay dpy)
 {
    pthread_once(&once, load);
@@ -474,6 +741,8 @@ EXPORT __eglMustCastToProperFunctionPointerType eglGetProcAddress(const char *na
       return NULL;
    if (!strcmp(name, "eglSwapBuffers"))
       return (proc)eglSwapBuffers;
+   if (!strcmp(name, "eglDestroyContext"))
+      return (proc)eglDestroyContext;
    if (!strcmp(name, "eglTerminate"))
       return (proc)eglTerminate;
    if (!strcmp(name, "eglGetProcAddress"))
