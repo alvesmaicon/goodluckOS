@@ -518,6 +518,19 @@ static void status_layout(void)
    icon_scale = 1;
 }
 
+unsigned hud_bar_bottom(void)
+{
+   float saved = text_scale;
+   unsigned bottom;
+
+   if (status.enabled <= 0)
+      return 0;
+   text_scale = base_text_scale * status.scale;
+   bottom = bar_size(6) + MAX2(glyph_h(), bar_size(16)) + bar_size(8);
+   text_scale = saved;
+   return bottom;
+}
+
 void hud_layout(unsigned width)
 {
    fb_width = width;

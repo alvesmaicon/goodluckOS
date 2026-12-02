@@ -275,6 +275,8 @@ static void pane_layout(struct pane *p, unsigned x1, unsigned y1)
 void graphs_layout(unsigned width, unsigned height)
 {
    char s[48], v[32];
+   // on the right, below the status bar
+   unsigned top = right && hud_bar_bottom() ? hud_bar_bottom() + 4 : 10;
 
    if (setup <= 0 || !was_visible)
       return;
@@ -284,13 +286,13 @@ void graphs_layout(unsigned width, unsigned height)
       for (unsigned i = 0; i < num_panes; i++) {
          number(v, sizeof(v), panes[i].value);
          snprintf(s, sizeof(s), "%s: %s", panes[i].cpu ? "cpu" : "fps", v);
-         text(x, 10 + i * GLYPH_H, s);
+         text(x, top + i * GLYPH_H, s);
       }
       return;
    }
    // and the panes at x 10 or 350, y 10 or as low as they fit; each one 142 pixels below the last
    unsigned x = right && width > 290 ? width - 290 : 10;
-   unsigned y = 10, span = PANE_H + GLYPH_H * 3;
+   unsigned y = top, span = PANE_H + GLYPH_H * 3;
    if (bottom && height > 10 + span * num_panes)
       y = height - span * num_panes + 4;
    for (unsigned i = 0; i < num_panes; i++)
