@@ -1,0 +1,6 @@
+config BR2_PACKAGE_EGL_OVERLAY
+	bool "egl-overlay"
+	depends on BR2_PACKAGE_MESA3D_OPENGL_EGL
+	help
+	  The overlay over every GL app (feedback panel, status bar), whatever the GPU driver:
+	  a libEGL in front of the driver's.

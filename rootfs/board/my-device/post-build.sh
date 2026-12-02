@@ -32,3 +32,10 @@ ln -sf /usr/share/fonts/Inter_24pt-Medium.ttf ${TARGET_DIR}/etc/mpv/subfont.ttf
 cp "$TARGET_DIR/bin/busybox" "$TARGET_DIR/bin/busybox-sh"
 chmod 0755 "$TARGET_DIR/bin/busybox-sh"
 ln -sf busybox-sh "$TARGET_DIR/bin/sh"
+
+# apps load the overlay's libEGL (package/egl-overlay), and it loads Mesa's behind it as libEGL-driver.so.1
+if [ -f "$TARGET_DIR/usr/lib/libEGL-overlay.so.1" ]; then
+    ln -sf libEGL.so.1.0.0 "$TARGET_DIR/usr/lib/libEGL-driver.so.1"
+    ln -sf libEGL-overlay.so.1 "$TARGET_DIR/usr/lib/libEGL.so.1"
+    ln -sf libEGL-overlay.so.1 "$TARGET_DIR/usr/lib/libEGL.so"
+fi
