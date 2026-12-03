@@ -145,6 +145,7 @@ private:
     void reloadApps();
     void askInstall(const AppItem& zip);
     void askUninstall(const AppItem& installed);
+    void askDownloadMali();
     std::vector<Row> inputPage();
     std::vector<Row> shortcutsPage();
     std::vector<Row> resizePage();

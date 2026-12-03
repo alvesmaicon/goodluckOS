@@ -187,7 +187,7 @@ std::vector<Row> SettingsScreen::displayPage() {
     driver.rawChoices = true;
     driver.enabled = ready;
     driver.hint = ready ? "Ports and apps run faster on ARM's driver; emulators stay on Mesa. L2 + R2 keeps a game on Mesa."
-                        : "To use ARM's driver, copy its libMali.so (r6p2, fbdev) to HOME.";
+                        : "To use ARM's driver, download it below, or copy its libMali.so (r6p2, fbdev) to HOME.";
     rows.push_back(std::move(driver));
     if (mali == MaliState::InHome)
         rows.push_back(Row::action("Install ARM's driver", [this] {
@@ -200,7 +200,50 @@ std::vector<Row> SettingsScreen::displayPage() {
             }
             mali = maliState();
         }));
+    if (mali == MaliState::Missing) {
+        Row download = Row::action("Download ARM's driver", [this] { askDownloadMali(); });
+        download.hint = "Your own copy, over the internet: set System > USB cable to Network first.";
+        rows.push_back(std::move(download));
+    }
     return rows;
+}
+
+// Allwinner's licence lets each player use and copy ARM's driver, not share it: the console fetches the player's own
+// copy from Bootlin's repository, once they say yes
+void SettingsScreen::askDownloadMali() {
+    Dialog d;
+    d.title = "Download ARM's driver";
+    d.message = "Allwinner's licence for ARM's driver lets you use and copy it, but not share it, so goodluckOS can't "
+                "include it. Do you want to download your own copy from Bootlin's repository on GitHub "
+                "(bootlin/mali-blobs, where the licence is too) and install it? The console needs the internet over "
+                "the USB cable (System > USB cable: Network).";
+    d.choices = {"Cancel", "Download"};
+    app.push(std::make_unique<DialogScreen>(app, d, [this](int choice) {
+        if (choice != 1) return;
+        auto result = std::make_shared<MaliDownload>(MaliDownload::Failed);
+        app.push(std::make_unique<WorkScreen>(app, tr("Downloading ARM's driver..."),
+            [result](const std::function<void(float)>&) {
+                *result = downloadMali();
+                return std::string();
+            },
+            [this, result](const std::string&) {
+                mali = maliState();
+                if (*result == MaliDownload::Installed) {
+                    app.notice(tr("ARM's driver is installed"));
+                    return;
+                }
+                Dialog e;
+                e.title = "Download ARM's driver";
+                e.message = *result == MaliDownload::NoDownload
+                    ? "Couldn't download it. Is the console on the internet? Set System > USB cable to Network, with a "
+                      "phone or computer sharing its connection, and try again."
+                    : *result == MaliDownload::WrongFile
+                    ? "The file downloaded isn't ARM's r6p2 fbdev build, so nothing was installed."
+                    : "Couldn't install it.";
+                e.choices = {"OK"};
+                app.push(std::make_unique<DialogScreen>(app, e, [](int) {}));
+            }));
+    }));
 }
 
 std::vector<Row> SettingsScreen::tabsPage() {
