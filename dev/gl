@@ -15,6 +15,7 @@ usage: dev/gl <command> [args]
   image                     (re)build the dev container image
   shell                     shell in the dev container
   app puppy                 the launcher: armhf + native binaries
+  app egl-overlay           the overlay's libEGL: armhf for the console, native for a look under Xvfb
   deploy <overlay files>... dev/out/deploy.tar.gz: the built apps + rootfs-overlay files, console paths
   shot <app> <name> <keys>  native app in Xvfb, a screenshot at each "|" (keys: xdotool names, "_" waits 1 s)
   scenes [dir] [name...]    launcher scenes of dev/scenes, one screenshot each (default dev/out/scenes),
@@ -69,7 +70,8 @@ ARMFLAGS="-march=armv7-a -mfpu=neon-vfpv4 -mfloat-abi=hard"
 # Puppy as puppy.mk builds it
 build_app() {
     local app=$1
-    [ "$app" = puppy ] || { echo "unknown app: $app (the only one is puppy)"; exit 1; }
+    if [ "$app" = egl-overlay ]; then build_egl_overlay; return; fi
+    [ "$app" = puppy ] || { echo "unknown app: $app (puppy or egl-overlay)"; exit 1; }
     local src inc="-I$PKG/puppy/src" libs="-lSDL2_image -lSDL2_ttf -lasound -lz"
     src=$(ls "$PKG"/puppy/src/*.cpp "$PKG"/puppy/src/system/*.cpp)
     arm-linux-gnueabihf-g++ -O2 -std=c++17 $ARMFLAGS $inc $src \
@@ -78,6 +80,21 @@ build_app() {
     g++ -O2 -std=c++17 $inc $src \
         -o "$OUT/$app.$ARCH" $(pkg-config --libs sdl2) $libs -lpthread
     echo "OK $app: $(stat -c %s "$OUT/$app.armhf") bytes armhf, glibc max $(arm-linux-gnueabihf-objdump -T "$OUT/$app.armhf" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1); native: dev/out/$app.$ARCH"
+}
+
+# The overlay's libEGL (rootfs/package/egl-overlay), with its own Makefile as Buildroot builds it
+build_egl_overlay() {
+    local t; t=$(mktemp -d)
+    cp "$PKG"/egl-overlay/* "$t/"
+    make -s -C "$t" CC=arm-linux-gnueabihf-gcc CFLAGS="-O2 -Wextra $ARMFLAGS"
+    arm-linux-gnueabihf-strip -o "$OUT/libEGL-overlay.so.1.armhf" "$t/libEGL-overlay.so.1"
+    make -s -C "$t" clean
+    make -s -C "$t" CFLAGS="-O2 -Wextra"
+    cp "$t/libEGL-overlay.so.1" "$OUT/libEGL-overlay.so.1.$ARCH"
+    make -s -C "$t" clean
+    make -s -C "$t" CC=arm-linux-gnueabihf-gcc CFLAGS="-O2 $ARMFLAGS" libEGL-overlay-profile.so.1
+    arm-linux-gnueabihf-strip -o "$OUT/libEGL-overlay-profile.so.1.armhf" "$t/libEGL-overlay-profile.so.1"
+    echo "OK egl-overlay: dev/out/libEGL-overlay.so.1.armhf ($(stat -c %s "$OUT/libEGL-overlay.so.1.armhf") bytes, glibc max $(arm-linux-gnueabihf-objdump -T "$OUT/libEGL-overlay.so.1.armhf" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)); native: dev/out/libEGL-overlay.so.1.$ARCH"
 }
 
 # The console's /usr/share files, so native builds run as they do on the device

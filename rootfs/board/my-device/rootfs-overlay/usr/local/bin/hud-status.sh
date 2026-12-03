@@ -1,5 +1,5 @@
 #!/bin/sh
-# Writes "<volume> <muted> <headphones>" to /dev/shm/hud-status for the status bar of the Gallium HUD
+# Writes "<volume> <muted> <headphones>" to /dev/shm/hud-status for the overlay's status bar (package/egl-overlay):
 # the GA36-MB's Headphone and Speaker Switch, or the R36H's RK817 Master (amixer's mapped curve, as
 # in volstep.sh) and its jack (the mux stays on HP: the speakers hang on that output)
 hp=$(amixer -c 0 sget Headphone 2>/dev/null) || hp=$(amixer -M -c 0 sget Master 2>/dev/null)

@@ -10,6 +10,13 @@ MD5_ARM=6eaec1a71a2bf2beab30b9e443bf7acf      # r6p2-01rel0 fbdev armhf, as in B
 MD5_NOEXEC=57ad4c663aa553f052854893c685450d   # the same with its executable-stack flag cleared, as some kits ship it
 
 installed() { [ -f "$D/libMali.so" ] && [ -f "$D/mali.ko" ]; }
+# ARM's library under the names apps load from LD_LIBRARY_PATH; its EGL goes behind the overlay's libEGL (/usr/lib/libEGL.so.1)
+links() {
+    rm -f "$D/libEGL.so" "$D/libEGL.so.1"
+    for l in libEGL-driver.so.1 libGLESv2.so libGLESv2.so.2 libGLESv1_CM.so libGLESv1_CM.so.1; do
+        ln -sf libMali.so "$D/$l"
+    done
+}
 # ARM's driver draws into the framebuffer, and the screen falls back to it between apps
 blank() { dd if=/dev/zero of=/dev/fb0 bs=64k 2>/dev/null; return 0; }   # dd always ends on a full device
 
@@ -31,19 +38,19 @@ install)
     [ "$(md5sum "$D/libMali.so.new" | cut -d ' ' -f 1)" = "$sum" ] || { rm -f "$D/libMali.so.new"; exit 1; }
     chmod 755 "$D/libMali.so.new"
     mv -f "$D/libMali.so.new" "$D/libMali.so"
-    for l in libEGL.so libEGL.so.1 libGLESv2.so libGLESv2.so.2 libGLESv1_CM.so libGLESv1_CM.so.1; do
-        ln -sf libMali.so "$D/$l"
-    done
+    links
     sync
     ;;
 uninstall)
     [ ! -e /dev/mali ] || exit 1
-    rm -f "$D/libMali.so" "$D"/libEGL.so* "$D"/libGLESv2.so* "$D"/libGLESv1_CM.so*
+    rm -f "$D/libMali.so" "$D"/libEGL.so* "$D/libEGL-driver.so.1" "$D"/libGLESv2.so* "$D"/libGLESv1_CM.so*
     sync
     ;;
 mali)
     installed || exit 1
     [ ! -e /dev/mali ] || exit 0
+    # installed before the overlay's libEGL
+    [ -L "$D/libEGL-driver.so.1" ] && [ ! -e "$D/libEGL.so.1" ] || links
     # lima suspends the GPU once the launcher's last jobs are done: unbind it then, not under them
     i=0
     while [ "$(cat /sys/bus/platform/devices/$GPU/power/runtime_status 2>/dev/null)" = active ] && [ $i -lt 20 ]; do

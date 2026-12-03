@@ -7,5 +7,6 @@ source "../package/ppsspp/Config.in"
 source "../package/evsieve/Config.in"
 source "../package/credits/Config.in"
 source "../package/glos-setup/Config.in"
+source "../package/egl-overlay/Config.in"
 source "../package/mesa3d-panfrost/Config.in"
 endmenu

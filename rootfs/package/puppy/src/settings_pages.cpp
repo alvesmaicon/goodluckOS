@@ -186,7 +186,7 @@ std::vector<Row> SettingsScreen::displayPage() {
     });
     driver.rawChoices = true;
     driver.enabled = ready;
-    driver.hint = ready ? "Ports and apps run faster on ARM's driver, without the overlay; emulators stay on Mesa. L2 + R2 keeps a game on Mesa."
+    driver.hint = ready ? "Ports and apps run faster on ARM's driver; emulators stay on Mesa. L2 + R2 keeps a game on Mesa."
                         : "To use ARM's driver, copy its libMali.so (r6p2, fbdev) to HOME.";
     rows.push_back(std::move(driver));
     if (mali == MaliState::InHome)

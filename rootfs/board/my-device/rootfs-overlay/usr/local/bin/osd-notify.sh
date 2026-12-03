@@ -5,7 +5,7 @@
 #   osd-notify.sh battery <percent>|off
 #   osd-notify.sh network <address>
 # Every GL app, Puppy included, shows /dev/shm/hud-osd (label, value and bar percent, -1 for none)
-# through the Gallium HUD patch in Mesa. Its font is ASCII only, so accents are dropped.
+# through the overlay's libEGL (package/egl-overlay). Its font is ASCII only, so accents are dropped.
 
 kind=$1
 pct=$2

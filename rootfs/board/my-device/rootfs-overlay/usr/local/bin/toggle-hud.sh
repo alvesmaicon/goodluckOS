@@ -1,5 +1,5 @@
 #!/bin/sh
-# FN + D-pad up: shows/hides the Gallium HUD of the running app (GALLIUM_HUD_TOGGLE_SIGNAL=34).
+# FN + D-pad up: shows/hides the overlay's graphs over the running app (signal 34, package/egl-overlay).
 # The signal goes only to the processes of appd's app group that catch it: for the others (su,
 # the shell around the app) a real-time signal's default action would end them.
 SIG=34

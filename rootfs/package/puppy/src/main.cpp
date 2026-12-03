@@ -23,7 +23,7 @@
 #include "util.h"
 
 int main(int argc, char** argv) {
-    unsetenv("GALLIUM_HUD_STATUS");     // the top bar already shows it
+    unsetenv("OVERLAY_STATUS");     // the top bar already shows it
     if (!loadConfig(argc, argv)) return 2;
     const Prefs prefs = Prefs::load();
     i18n::load(!cfg.language.empty() ? cfg.language : prefs.language);
