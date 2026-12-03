@@ -211,7 +211,8 @@ System Settings
 │   ├── Global Mute (GA36-MB)
 │   ├── Audio output: Speaker / Headphones (on the R36H, off: its jack switches by itself)
 │   ├── GPU driver: Mesa (lima) / ARM (Mali) ─ GA36-MB, once ARM's driver is installed: apps and ports on it
-│   └── Install ARM's driver ─ while a libMali.so is in HOME
+│   ├── Install ARM's driver ─ while a libMali.so is in HOME
+│   └── Download ARM's driver ─ without one: the player's own copy from Bootlin's repository, over the USB cable's network
 ├── Interface
 │   ├── Language
 │   ├── Look: Style: Retro / Showcase
@@ -265,7 +266,7 @@ System Settings
 └── Credits ─ Show credits
 ```
 
-- **GPU driver**: with ARM (Mali), apps and ports from HOME (installed apps and `apps.puppy` entries) run on ARM's own Mali-400 driver instead of Mesa's lima; emulators, videos and the system's own entries stay on lima. In the same scenes, Luanti went from 17 to 28 FPS on it, and Ocarina of Time and Majora's Mask with frame interpolation at 60 from 30 to 50 and from 27 to 39; Stardew Valley, held back by the CPU, was slower. L2 + R2 on a game keeps it on Mesa (Run on Mesa), and an app can say `GPU=lima` itself. ARM's licence doesn't let goodluckOS ship its user-space part: copy ARM's `libMali.so`, release r6p2, fbdev, for 32-bit ARM (`r6p2/arm/fbdev/libMali.so` in Bootlin's [mali-blobs](https://github.com/bootlin/mali-blobs)), to the root of HOME, and Install ARM's driver puts it in place, unchanged. Its kernel part is ARM's GPL driver as Péter Nyakas ported it to goodluckOS's kernel ([goodluckOS-mali-driver](https://github.com/nyakaspeter/goodluckOS-mali-driver)).
+- **GPU driver**: with ARM (Mali), apps and ports from HOME (installed apps and `apps.puppy` entries) run on ARM's own Mali-400 driver instead of Mesa's lima; emulators, videos and the system's own entries stay on lima. In the same scenes, Luanti went from 17 to 28 FPS on it, and Ocarina of Time and Majora's Mask with frame interpolation at 60 from 30 to 50 and from 27 to 39; Stardew Valley, held back by the CPU, was slower. L2 + R2 on a game keeps it on Mesa (Run on Mesa), and an app can say `GPU=lima` itself. ARM's licence doesn't let goodluckOS ship its user-space part: copy ARM's `libMali.so`, release r6p2, fbdev, for 32-bit ARM (`r6p2/arm/fbdev/libMali.so` in Bootlin's [mali-blobs](https://github.com/bootlin/mali-blobs)), to the root of HOME, and Install ARM's driver puts it in place, unchanged; or, with the console on the internet (USB cable: Network), Download ARM's driver fetches your own copy of that file from Bootlin's repository, once you accept Allwinner's licence, and installs it. Its kernel part is ARM's GPL driver as Péter Nyakas ported it to goodluckOS's kernel ([goodluckOS-mali-driver](https://github.com/nyakaspeter/goodluckOS-mali-driver)).
 - **Launcher tabs**: My List, Recent, Most Played and each system and apps tab can be hidden; hidden tabs' games still appear in All Games.
 - **Font**: Default (Inter, or Atkinson Hyperlegible in the Showcase style), VT323, Pixelify Sans or ProggyClean.
 - **Accent color**: the colour of the selection, the buttons in the hints and the bars, and of the volume and brightness feedback in games (from the next game on): yellow (the default), orange, red, pink, purple, blue, cyan, green or white.
