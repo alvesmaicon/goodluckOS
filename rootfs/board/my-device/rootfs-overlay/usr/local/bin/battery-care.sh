@@ -71,15 +71,14 @@ learn() {
     pv=$v; pi=$i
 }
 
-# At empty the gauge should count nothing left: one still counting charge took the battery for bigger than it is,
-# one at zero before it took it for smaller (what came out after zero is in drawn, mA*s). The error spreads over
-# the anchor, the % since the count was last right; each discharge moves the capacity by a quarter, the first ones
-# more.
+# At empty the gauge should count <off> % left: one counting more took the battery for bigger than it is, one at
+# zero before it took it for smaller (what came out after zero is in drawn, mA*s). Only a discharge counted from a
+# full battery tells (anchor 100); each one moves the capacity by a quarter, the first ones more.
 capacity() {
-    [ $anchor -ge 50 ] || return
+    [ $anchor = 100 ] || return
     read full < $B/charge_full; read now < $B/charge_now
     full=$((full / 1000)); left=$((now / 1000 - drawn / 3600))
-    m=$((full - left * 100 / anchor))
+    m=$(((full - left) * 100 / (100 - OFF)))
     [ $m -lt $((full * 2 / 3)) ] && m=$((full * 2 / 3))
     [ $m -gt $((full * 3 / 2)) ] && m=$((full * 3 / 2))
     k=$((learned + 1)); [ $k -gt 4 ] && k=4
@@ -87,8 +86,15 @@ capacity() {
     [ $design -gt 0 ] && [ $new -gt $design ] && new=$design
     if echo $((new * 1000)) > $B/charge_full; then
         learned=$((learned + 1)); echo "$new $learned" > $DIR/capacity
-        logger -t battery-care "battery capacity $new mAh (was $full, $left mAh left at empty since $anchor %)"
+        logger -t battery-care "battery capacity $new mAh (was $full, $left mAh left at empty)"
     fi
+}
+
+# the count goes on from what an empty battery holds: the next power on shows <off> %, whatever it counted
+reserve() {
+    read full < $B/charge_full
+    echo $((full / 100 * OFF)) > $B/charge_now
+    anchor=$OFF; echo $anchor > $DIR/anchor
 }
 
 mkdir -p $DIR
@@ -158,7 +164,7 @@ while :; do
         [ $low = 1 ] && empty=$((empty + 1)) || empty=0
         [ "$cap" -le "$OFF" ] && drained=$((drained + 1)) || drained=0
         if [ $empty -ge 2 ]; then
-            [ -n "$gauge" ] && capacity
+            [ -n "$gauge" ] && { capacity; reserve; }
             power_off
         elif [ $drained -ge 2 ] && [ -z "$gauge" ]; then
             power_off

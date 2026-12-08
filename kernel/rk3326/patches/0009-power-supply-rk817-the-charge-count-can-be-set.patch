@@ -1,0 +1,58 @@
+From: Maicon Alves <alvesmaiconn@gmail.com>
+Subject: [PATCH] power: supply: rk817: the charge count can be set
+
+The gauge counts the charge that goes in and out, and the count is only
+put right by the driver itself: at a full charge, or from the voltage at
+power on. Whatever is wrong in between stays: a console whose battery
+ran empty by its voltage with the count at 21 % powered on again showing
+the same count, 28 % of a capacity that had just been corrected, on a
+battery with nothing left.
+
+Userspace sees the battery run empty (it powers the console off by the
+voltage under load), and knows what an empty battery still holds. Let it
+write charge_now, as it already writes charge_full: the coulomb counter
+restarts from that charge, and the level and the values kept in the
+PMIC follow.
+
+Signed-off-by: Maicon Alves <alvesmaiconn@gmail.com>
+---
+--- a/drivers/power/supply/rk817_charger.c
++++ b/drivers/power/supply/rk817_charger.c
+@@ -681,6 +681,8 @@
+ 			      const union power_supply_propval *val)
+ {
+ 	struct rk817_charger *charger = power_supply_get_drvdata(ps);
++	u8 bulk_reg[4];
++	int ret;
+ 
+ 	switch (prop) {
+ 	case POWER_SUPPLY_PROP_CHARGE_FULL:
+@@ -689,6 +691,20 @@
+ 			return -EINVAL;
+ 		charger->fcc_mah = val->intval / 1000;
+ 		return rk817_bat_calib_cap(charger);
++	case POWER_SUPPLY_PROP_CHARGE_NOW:
++		/* the count starts again from what the battery's voltage told */
++		if ((val->intval < 0) ||
++			(val->intval > charger->fcc_mah * 1000))
++			return -EINVAL;
++		put_unaligned_be32(CHARGE_TO_ADC((val->intval / 1000),
++						 charger->res_div), bulk_reg);
++		ret = regmap_bulk_write(charger->rk808->regmap,
++					RK817_GAS_GAUGE_Q_INIT_H3, bulk_reg, 4);
++		if (ret < 0)
++			return ret;
++		charger->charge_now_uah = val->intval;
++		charger->soc = charger->charge_now_uah * 100 / charger->fcc_mah;
++		return rk817_record_battery_nvram_values(charger);
+ 	default:
+ 		return -EINVAL;
+ 	}
+@@ -724,6 +740,7 @@
+ {
+ 	switch (psp) {
+ 	case POWER_SUPPLY_PROP_CHARGE_FULL:
++	case POWER_SUPPLY_PROP_CHARGE_NOW:
+ 		return 1;
+ 	default:
+ 		return 0;
