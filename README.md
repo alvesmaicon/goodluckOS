@@ -118,6 +118,7 @@ Where it differs from the GA36-MB:
 - On battery, the card's own U-Boot won't boot below 3.53 V, about a fifth of the R36H's 2.9 Ah left, and says so in text cut in two. `kernel/rk3326/uboot-patch.py` lowers that to 3.3 V in the first of its four copies and makes the text whole, over a low battery screen that `kernel/rk3326/charge-bmps.py` draws for BOOT. With the charger in, it boots at any level.
 - The green LED is wired to a power rail and stays on; the red one shows the battery charging.
 - No power chip temperature: Linux reads none from the R36H's RK817, so that status bar item shows ??.
+- The CPU and the GPU slow down from 75 °C, not the 85 °C of the stock firmware, so the console stays cooler to hold, and heavy games run a little slower once it warms up.
 
 It has not run on the original R36S, also an RK3326, whose board needs its own DTS.
 

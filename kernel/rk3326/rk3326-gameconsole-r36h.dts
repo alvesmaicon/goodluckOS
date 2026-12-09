@@ -306,6 +306,15 @@
 	};
 };
 
+/* the CPU and the GPU slow down from 75 °C instead of 85 °C, too hot to hold */
+&target {
+	temperature = <75000>;
+};
+
+&gpu_target {
+	temperature = <75000>;
+};
+
 /* restart and power off through the PMIC: PSCI's reset never came back (reboot and sysrq both hung) */
 &rk817 {
 	rockchip,system-power-controller;
