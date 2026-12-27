@@ -1,0 +1,88 @@
+From: Maicon Alves <alvesmaiconn@gmail.com>
+Subject: [PATCH] ASoC: rk817: power the headphone output up in order and down at shutdown
+
+The RK3326 handhelds feed their speaker amplifier from the RK817's
+headphone output, and the speaker pops when a sound starts after the
+output has powered down.
+
+DAPM turned the headphone amplifier (AHP_CFG0) on about 1.5 ms after the
+codec's reference (AREF_RTCFG1), and the output followed the reference
+while it settled. With the registers written by hand at the same speed on
+an R36S, a 20 ms gap between the two, before or after the charge pump, is
+silent; the same gap after the amplifier still pops. Wait 100 ms before
+the amplifier, which leaves room for a console that was just turned on.
+
+The amplifier also came on before the charge pump that feeds it, as DAPM
+orders supplies by register when they have no order of their own. Turn
+the charge pump on first, as Rockchip's driver does.
+
+simple-audio-card has no shutdown callback, so the PMIC cut its supplies
+with the output still on. Turn the outputs off at shutdown, as Rockchip's
+driver does too.
+
+Signed-off-by: Maicon Alves <alvesmaiconn@gmail.com>
+---
+--- a/sound/soc/codecs/rk817_codec.c
++++ b/sound/soc/codecs/rk817_codec.c
+@@ -109,6 +109,15 @@
+ static const struct snd_kcontrol_new dac_mux =
+ 	SOC_DAPM_ENUM("Playback Mux", dac_enum);
+ 
++/* The reference the headphone amplifier works from settles first, or the output pops */
++static int rk817_headphone_event(struct snd_soc_dapm_widget *w, struct snd_kcontrol *kcontrol,
++				 int event)
++{
++	msleep(100);
++
++	return 0;
++}
++
+ static const struct snd_soc_dapm_widget rk817_dapm_widgets[] = {
+ 
+ 	/* capture/playback common */
+@@ -160,11 +169,12 @@
+ 	SND_SOC_DAPM_SUPPLY("Class D OCPN 2", RK817_CODEC_ACLASSD_CFG2, 1, 0, NULL, 0),
+ 	SND_SOC_DAPM_SUPPLY("Class D OCPN 3", RK817_CODEC_ACLASSD_CFG2, 0, 0, NULL, 0),
+ 
+-	/* playback path headphones */
+-	SND_SOC_DAPM_SUPPLY("Headphone Charge Pump", RK817_CODEC_AHP_CP, 4, 0, NULL, 0),
+-	SND_SOC_DAPM_SUPPLY("Headphone CP Discharge LDO", RK817_CODEC_AHP_CP, 3, 1, NULL, 0),
+-	SND_SOC_DAPM_SUPPLY("Headphone OStage", RK817_CODEC_AHP_CFG0, 6, 1, NULL, 0),
+-	SND_SOC_DAPM_SUPPLY("Headphone Pre Amp", RK817_CODEC_AHP_CFG0, 5, 1, NULL, 0),
++	/* playback path headphones, the charge pump before the amplifier it feeds */
++	SND_SOC_DAPM_SUPPLY_S("Headphone Charge Pump", 1, RK817_CODEC_AHP_CP, 4, 0, NULL, 0),
++	SND_SOC_DAPM_SUPPLY_S("Headphone CP Discharge LDO", 1, RK817_CODEC_AHP_CP, 3, 1, NULL, 0),
++	SND_SOC_DAPM_SUPPLY_S("Headphone OStage", 2, RK817_CODEC_AHP_CFG0, 6, 1,
++			      rk817_headphone_event, SND_SOC_DAPM_PRE_PMU),
++	SND_SOC_DAPM_SUPPLY_S("Headphone Pre Amp", 2, RK817_CODEC_AHP_CFG0, 5, 1, NULL, 0),
+ 	SND_SOC_DAPM_DAC("DAC L", "Playback", RK817_CODEC_ADAC_CFG1, 1, 1),
+ 	SND_SOC_DAPM_DAC("DAC R", "Playback", RK817_CODEC_ADAC_CFG1, 0, 1),
+ 
+@@ -522,6 +532,19 @@
+ 	struct rk817_codec_priv *rk817 = platform_get_drvdata(pdev);
+ 
+ 	clk_disable_unprepare(rk817->mclk);
++}
++
++/* The PMIC cuts its own supplies at power off: turn the outputs off first */
++static void rk817_platform_shutdown(struct platform_device *pdev)
++{
++	struct rk817_codec_priv *rk817 = platform_get_drvdata(pdev);
++	struct regmap *regmap = rk817->rk808->regmap;
++
++	regmap_update_bits(regmap, RK817_CODEC_DDAC_MUTE_MIXCTL, DACMT_MASK, DACMT_ENABLE);
++	regmap_write(regmap, RK817_CODEC_ADAC_CFG1, 0x0f);
++	regmap_write(regmap, RK817_CODEC_AHP_CFG0, 0xe0);
++	regmap_write(regmap, RK817_CODEC_AHP_CP, 0x09);
++	regmap_write(regmap, RK817_CODEC_ACLASSD_CFG1, 0x69);
+ }
+ 
+ static struct platform_driver rk817_codec_driver = {
+@@ -530,6 +553,7 @@
+ 		   },
+ 	.probe = rk817_platform_probe,
+ 	.remove = rk817_platform_remove,
++	.shutdown = rk817_platform_shutdown,
+ };
+ 
+ module_platform_driver(rk817_codec_driver);
