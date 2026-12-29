@@ -14,6 +14,8 @@ OFF=${5:-2}
 # empty: the battery with no load would read EMPTY mV (about 3 % left on the R36H's), or it reads CUT mV under one
 EMPTY=3300
 CUT=3200
+# full: charged with the console off, it powers on reading FULL mV with no load
+FULL=4100
 # the battery and the USB input by type: axp20x-battery and axp20x-usb on the A33, rk817-battery and
 # rk817-charger on the RK3326
 supply() { for p in /sys/class/power_supply/*; do [ "$(cat $p/type 2>/dev/null)" = "$1" ] && { echo $p; return; }; done; }
@@ -71,15 +73,14 @@ learn() {
     pv=$v; pi=$i
 }
 
-# At empty the gauge should count nothing left: one still counting charge took the battery for bigger than it is,
-# one at zero before it took it for smaller (what came out after zero is in drawn, mA*s). The error spreads over
-# the anchor, the % since the count was last right; each discharge moves the capacity by a quarter, the first ones
-# more.
+# At empty the gauge should count <off> % left: one counting more took the battery for bigger than it is, one at
+# zero before it took it for smaller (what came out after zero is in drawn, mA*s). Only a discharge counted from a
+# full battery tells (anchor 100); each one moves the capacity by a quarter, the first ones more.
 capacity() {
-    [ $anchor -ge 50 ] || return
+    [ $anchor = 100 ] || return
     read full < $B/charge_full; read now < $B/charge_now
     full=$((full / 1000)); left=$((now / 1000 - drawn / 3600))
-    m=$((full - left * 100 / anchor))
+    m=$(((full - left) * 100 / (100 - OFF)))
     [ $m -lt $((full * 2 / 3)) ] && m=$((full * 2 / 3))
     [ $m -gt $((full * 3 / 2)) ] && m=$((full * 3 / 2))
     k=$((learned + 1)); [ $k -gt 4 ] && k=4
@@ -87,8 +88,15 @@ capacity() {
     [ $design -gt 0 ] && [ $new -gt $design ] && new=$design
     if echo $((new * 1000)) > $B/charge_full; then
         learned=$((learned + 1)); echo "$new $learned" > $DIR/capacity
-        logger -t battery-care "battery capacity $new mAh (was $full, $left mAh left at empty since $anchor %)"
+        logger -t battery-care "battery capacity $new mAh (was $full, $left mAh left at empty)"
     fi
+}
+
+# the count goes on from what an empty battery holds: the next power on shows <off> %, whatever it counted
+reserve() {
+    read full < $B/charge_full
+    echo $((full / 100 * OFF)) > $B/charge_now
+    anchor=$OFF; echo $anchor > $DIR/anchor
 }
 
 mkdir -p $DIR
@@ -112,11 +120,23 @@ if [ -f $B/charge_full ] && [ -f $B/charge_now ]; then
     cf=; learned=0; read cf learned < $DIR/capacity 2>/dev/null
     read full < $B/charge_full
     [ -n "$cf" ] && [ $cf != $((full / 1000)) ] && echo $((cf * 1000)) > $B/charge_full
-    # a level away from the one at power off (S32battery-care) was guessed again, from the voltage
-    anchor=100; read anchor < $DIR/anchor 2>/dev/null
+    # a level away from the one at power off (S32battery-care) was charged with the console off, and is only what
+    # the voltage told: the battery is full (anchor 100) if it powered on at a full one's voltage, and
+    # still reads near it (after a reset the PMIC's power-on reading is an old one)
+    anchor=0; read anchor < $DIR/anchor 2>/dev/null
     last=; read last < $DIR/last 2>/dev/null
     d=$((cap - ${last:-200})); [ $d -lt 0 ] && d=$((-d))
-    [ $d -gt 3 ] && [ $anchor != $cap ] && { anchor=$cap; echo $anchor > $DIR/anchor; }
+    if [ $d -gt 3 ]; then
+        anchor=0
+        vb=0; ib=0; read vb < $B/voltage_boot 2>/dev/null; read ib < $B/current_boot 2>/dev/null
+        vb=$((vb / 1000)); ib=$((ib / 1000)); read v < $BV; read i < $BI; v=$((v / 1000)); i=$((i / 1000))
+        if [ $cap -gt ${last:-0} ] && [ $((vb - ib * rdc / 1000)) -ge $FULL ] &&
+            [ $((v - i * rdc / 1000)) -ge $((FULL - 50)) ] && cat $B/charge_full > $B/charge_now; then
+            anchor=100
+            logger -t battery-care "full at power on ($vb mV, $ib mA): the gauge had $cap %"
+        fi
+        echo $anchor > $DIR/anchor
+    fi
 fi
 
 charge on "start"
@@ -158,7 +178,7 @@ while :; do
         [ $low = 1 ] && empty=$((empty + 1)) || empty=0
         [ "$cap" -le "$OFF" ] && drained=$((drained + 1)) || drained=0
         if [ $empty -ge 2 ]; then
-            [ -n "$gauge" ] && capacity
+            [ -n "$gauge" ] && { capacity; reserve; }
             power_off
         elif [ $drained -ge 2 ] && [ -z "$gauge" ]; then
             power_off

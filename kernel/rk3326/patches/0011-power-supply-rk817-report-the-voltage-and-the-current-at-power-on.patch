@@ -1,0 +1,36 @@
+From: Maicon Alves <alvesmaiconn@gmail.com>
+Subject: [PATCH] power: supply: rk817: report the voltage and the current at
+ power on
+
+The PMIC keeps the battery's voltage and current as it powered on. After
+a charge with the console off, that voltage is the only sign that the
+charge ran to its end: the count only adds what went in, right or not.
+Report both, as voltage_boot and current_boot, so userspace can tell a
+battery that powers on full.
+
+Signed-off-by: Maicon Alves <alvesmaiconn@gmail.com>
+---
+--- a/drivers/power/supply/rk817_charger.c
++++ b/drivers/power/supply/rk817_charger.c
+@@ -572,6 +572,12 @@ static int rk817_bat_get_prop(struct power_supply *ps,
+ 	case POWER_SUPPLY_PROP_CURRENT_AVG:
+ 		val->intval = charger->cur_avg_ua;
+ 		break;
++	case POWER_SUPPLY_PROP_VOLTAGE_BOOT:
++		val->intval = charger->volt_boot_uv;
++		break;
++	case POWER_SUPPLY_PROP_CURRENT_BOOT:
++		val->intval = charger->cur_boot_ua;
++		break;
+ 	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT_MAX:
+ 		val->intval = charger->max_chg_cur_ua;
+ 		break;
+@@ -725,6 +731,8 @@ static enum power_supply_property rk817_bat_props[] = {
+ 	POWER_SUPPLY_PROP_VOLTAGE_AVG,
+ 	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT_MAX,
+ 	POWER_SUPPLY_PROP_CURRENT_AVG,
++	POWER_SUPPLY_PROP_VOLTAGE_BOOT,
++	POWER_SUPPLY_PROP_CURRENT_BOOT,
+ 	POWER_SUPPLY_PROP_VOLTAGE_MIN_DESIGN,
+ 	POWER_SUPPLY_PROP_CAPACITY,
+ 	POWER_SUPPLY_PROP_VOLTAGE_MAX_DESIGN,

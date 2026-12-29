@@ -11,7 +11,7 @@ case "$1" in
         for b in /sys/class/power_supply/*; do
             [ "$(cat $b/type 2>/dev/null)" = Battery ] || continue
             echo Charging > $b/status
-            # a gauge that learns its capacity: a level away from this one at boot was guessed again
+            # a gauge that learns its capacity: a level away from this one at boot was charged while off
             [ -f $b/charge_now ] && cat $b/capacity > /var/lib/battery-care/last
         done
         ;;
