@@ -12,32 +12,20 @@ Signed-off-by: Maicon Alves <alvesmaiconn@gmail.com>
 ---
 --- a/drivers/power/supply/rk817_charger.c
 +++ b/drivers/power/supply/rk817_charger.c
-@@ -113,6 +113,10 @@
- 	int max_chg_volt_uv;
- 	int charge_status;
- 	int charger_input_volt_avg_uv;
-+
-+	/* What the PMIC measured as it powered on. */
-+	int volt_boot_uv;
-+	int cur_boot_ua;
- 
- 	/* Work queue to periodically update values. */
- 	struct delayed_work work;
-@@ -568,7 +572,13 @@
- 		break;
+@@ -572,6 +572,12 @@ static int rk817_bat_get_prop(struct power_supply *ps,
  	case POWER_SUPPLY_PROP_CURRENT_AVG:
  		val->intval = charger->cur_avg_ua;
-+		break;
+ 		break;
 +	case POWER_SUPPLY_PROP_VOLTAGE_BOOT:
 +		val->intval = charger->volt_boot_uv;
- 		break;
++		break;
 +	case POWER_SUPPLY_PROP_CURRENT_BOOT:
 +		val->intval = charger->cur_boot_ua;
 +		break;
  	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT_MAX:
  		val->intval = charger->max_chg_cur_ua;
  		break;
-@@ -722,6 +732,8 @@
+@@ -725,6 +731,8 @@ static enum power_supply_property rk817_bat_props[] = {
  	POWER_SUPPLY_PROP_VOLTAGE_AVG,
  	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT_MAX,
  	POWER_SUPPLY_PROP_CURRENT_AVG,
@@ -46,21 +34,3 @@ Signed-off-by: Maicon Alves <alvesmaiconn@gmail.com>
  	POWER_SUPPLY_PROP_VOLTAGE_MIN_DESIGN,
  	POWER_SUPPLY_PROP_CAPACITY,
  	POWER_SUPPLY_PROP_VOLTAGE_MAX_DESIGN,
-@@ -844,6 +856,17 @@
- 	if (ret < 0)
- 		return ret;
- 	first_boot = reg & RK817_BAT_CON;
-+
-+	regmap_bulk_read(rk808->regmap, RK817_GAS_GAUGE_PWRON_VOL_H,
-+			 bulk_reg, 2);
-+	tmp = get_unaligned_be16(bulk_reg);
-+	charger->volt_boot_uv = (charger->voltage_k * tmp) +
-+				1000 * charger->voltage_b;
-+	regmap_bulk_read(rk808->regmap, RK817_GAS_GAUGE_PWRON_CUR_H,
-+			 bulk_reg, 2);
-+	tmp = (short int)get_unaligned_be16(bulk_reg);
-+	charger->cur_boot_ua = ADC_TO_CURRENT(tmp, charger->res_div);
-+
- 	/*
- 	 * If the battery is uninitialized, use the poweron voltage and an ocv
- 	 * lookup to guess our charge. The number won't be very accurate until

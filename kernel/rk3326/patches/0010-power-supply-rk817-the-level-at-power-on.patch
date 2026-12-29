@@ -1,0 +1,115 @@
+From: Maicon Alves <alvesmaiconn@gmail.com>
+Subject: [PATCH] power: supply: rk817: the level at power on, for a count
+ that drifts with the console off
+
+With the console off the PMIC's count falls by itself, about 140 to
+210 mA whatever the battery does: an R36S went from 82 % to 8 % in ten
+hours with the same open circuit voltage. The R36H and the R36S boot
+through their factory U-Boot (Hardkernel's odroidgoA 2017.09), which
+covers for it: after half an hour off it sets the count from the voltage
+at power on when that reads more than the level this driver saved. It
+clears OFF_CNT too, so the lookup below never runs on these consoles.
+
+But that guess takes no account of the current, and a charger lifts the
+voltage by about 0.17 V at 1.2 A: plugged in and powered on, a battery at
+45 % showed 68 %. Where the bootloader raised the level, take it no
+higher than the open circuit voltage's, and leave the saved one unless
+that says that the battery was charged.
+
+The saved level was also cut at 10 % when read back (mainline fixed the
+same limit in 150cbcfec663).
+
+Signed-off-by: Maicon Alves <alvesmaiconn@gmail.com>
+---
+--- a/drivers/power/supply/rk817_charger.c
++++ b/drivers/power/supply/rk817_charger.c
+@@ -96,6 +96,9 @@ struct rk817_charger {
+ 	bool monitoring;
+ 	unsigned long ext_full_since;
+ 	bool ext_full;
++	/* What the PMIC measured as it powered on. */
++	int volt_boot_uv;
++	int cur_boot_ua;
+ 
+ 	/* Implementation specific immutable properties from device tree */
+ 	int res_div;
+@@ -808,7 +811,7 @@ static int rk817_read_battery_nvram_values(struct rk817_charger *charger)
+ 
+ 	/*
+ 	 * Read the nvram for state of charge. Sanity check for values greater
+-	 * than 100 (10000) or less than 0, because other things (BSP kernels,
++	 * than 100 (100000) or less than 0, because other things (BSP kernels,
+ 	 * U-Boot, or even i2cset) can write to this register. If the value is
+ 	 * off it should get corrected automatically when the voltage drops to
+ 	 * the min (soc is 0) or when the battery is full (soc is 100).
+@@ -818,8 +821,8 @@ static int rk817_read_battery_nvram_values(struct rk817_charger *charger)
+ 	if (ret < 0)
+ 		return ret;
+ 	charger->soc = get_unaligned_le24(bulk_reg);
+-	if (charger->soc > 10000)
+-		charger->soc = 10000;
++	if (charger->soc > 100000)
++		charger->soc = 100000;
+ 	if (charger->soc < 0)
+ 		charger->soc = 0;
+ 
+@@ -833,7 +836,7 @@ rk817_read_or_set_full_charge_on_boot(struct rk817_charger *charger,
+ 	struct rk808 *rk808 = charger->rk808;
+ 	u8 bulk_reg[4];
+ 	u32 boot_voltage, boot_charge_mah;
+-	int ret, reg, off_time, tmp;
++	int ret, reg, off_time, tmp, saved;
+ 	bool first_boot;
+ 
+ 	/*
+@@ -844,6 +847,17 @@ rk817_read_or_set_full_charge_on_boot(struct rk817_charger *charger,
+ 	if (ret < 0)
+ 		return ret;
+ 	first_boot = reg & RK817_BAT_CON;
++
++	regmap_bulk_read(rk808->regmap, RK817_GAS_GAUGE_PWRON_VOL_H,
++			 bulk_reg, 2);
++	tmp = get_unaligned_be16(bulk_reg);
++	charger->volt_boot_uv = (charger->voltage_k * tmp) +
++				1000 * charger->voltage_b;
++	regmap_bulk_read(rk808->regmap, RK817_GAS_GAUGE_PWRON_CUR_H,
++			 bulk_reg, 2);
++	tmp = (short int)get_unaligned_be16(bulk_reg);
++	charger->cur_boot_ua = ADC_TO_CURRENT(tmp, charger->res_div);
++
+ 	/*
+ 	 * If the battery is uninitialized, use the poweron voltage and an ocv
+ 	 * lookup to guess our charge. The number won't be very accurate until
+@@ -882,6 +896,7 @@ rk817_read_or_set_full_charge_on_boot(struct rk817_charger *charger,
+ 		ret = rk817_read_battery_nvram_values(charger);
+ 		if (ret < 0)
+ 			return ret;
++		saved = charger->soc;
+ 
+ 		regmap_bulk_read(rk808->regmap, RK817_GAS_GAUGE_Q_PRES_H3,
+ 				 bulk_reg, 4);
+@@ -917,6 +932,24 @@ rk817_read_or_set_full_charge_on_boot(struct rk817_charger *charger,
+ 			charger->soc = (boot_charge_mah * 1000 * 100 /
+ 					charger->fcc_mah);
+ 		}
++
++		/*
++		 * The count drifts down with the system off, so the BSP's
++		 * bootloader sets it from the voltage at power on where that
++		 * tells more than the saved soc. It takes no account of the
++		 * current, and a charger lifts the voltage: take its level no
++		 * higher than the open circuit voltage's, and only where that
++		 * says that the battery was charged.
++		 */
++		if (charger->soc > saved) {
++			tmp = max(bat_info->factory_internal_resistance_uohm, 0);
++			tmp = charger->volt_boot_uv -
++			      charger->cur_boot_ua / 1000 * (tmp / 1000);
++			tmp = power_supply_batinfo_ocv2cap(bat_info, tmp, 20) *
++			      1000;
++			charger->soc = tmp > saved + 5000 ?
++				       min(charger->soc, tmp) : saved;
++		}
+ 	}
+ 
+ 	/*

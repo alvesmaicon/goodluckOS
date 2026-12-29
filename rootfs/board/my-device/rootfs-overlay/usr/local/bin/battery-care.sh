@@ -120,8 +120,8 @@ if [ -f $B/charge_full ] && [ -f $B/charge_now ]; then
     cf=; learned=0; read cf learned < $DIR/capacity 2>/dev/null
     read full < $B/charge_full
     [ -n "$cf" ] && [ $cf != $((full / 1000)) ] && echo $((cf * 1000)) > $B/charge_full
-    # a level away from the one at power off (S32battery-care) was charged with the console off, and the count
-    # only added what went in: the battery is full (anchor 100) if it powered on at a full one's voltage, and
+    # a level away from the one at power off (S32battery-care) was charged with the console off, and is only what
+    # the voltage told: the battery is full (anchor 100) if it powered on at a full one's voltage, and
     # still reads near it (after a reset the PMIC's power-on reading is an old one)
     anchor=0; read anchor < $DIR/anchor 2>/dev/null
     last=; read last < $DIR/last 2>/dev/null
